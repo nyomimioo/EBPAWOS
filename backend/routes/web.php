@@ -1,0 +1,314 @@
+<?php
+
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Web\AddressLocationController;
+use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\DepartmentController;
+use App\Http\Controllers\Web\ProfileController;
+use App\Http\Controllers\Web\RequestTypeController;
+use App\Http\Controllers\Web\RolePermissionController;
+use App\Http\Controllers\Web\WorkflowController;
+use App\Http\Controllers\Web\WorkflowVersionController;
+use App\Http\Controllers\Web\WorkflowStepController;
+use App\Http\Controllers\Web\WorkflowRuleController;
+use App\Http\Controllers\Web\WorkflowRuleConditionController;
+use Illuminate\Support\Facades\Route;
+
+// Authentication routes
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [LoginController::class, 'create'])
+        ->name('login');
+
+    Route::post('/login', [LoginController::class, 'store'])
+        ->middleware('throttle:login')
+        ->name('login.store');
+});
+
+// Authenticated routes
+Route::middleware('auth')->group(function () {
+
+    // Dashboard
+    Route::get('/dashboard', [DashboardController::class, 'index'])
+        ->middleware('can:dashboard.view')
+        ->name('dashboard');
+
+    // Logout
+    Route::post('/logout', [LoginController::class, 'destroy'])
+        ->name('logout');
+
+    // Profile
+    Route::get('/profile', [ProfileController::class, 'show'])
+        ->name('profile.show');
+
+    Route::get('/profile/edit', [ProfileController::class, 'edit'])
+        ->name('profile.edit');
+
+    Route::put('/profile', [ProfileController::class, 'update'])
+        ->name('profile.update');
+
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])
+        ->name('profile.password.update');
+
+    // Address lookup
+    Route::prefix('address-locations')->name('address-locations.')->group(function () {
+        Route::get('/countries', [AddressLocationController::class, 'countries'])
+            ->name('countries');
+
+        Route::get('/countries/{country}/regions', [AddressLocationController::class, 'regions'])
+            ->name('regions');
+
+        Route::get('/regions/{region}/cities', [AddressLocationController::class, 'cities'])
+            ->name('cities');
+
+        Route::get('/cities/{city}/townships', [AddressLocationController::class, 'townships'])
+            ->name('townships');
+
+        Route::get('/townships/{township}/wards', [AddressLocationController::class, 'wards'])
+            ->name('wards');
+
+        Route::get('/wards/{ward}/streets', [AddressLocationController::class, 'streets'])
+            ->name('streets');
+
+        Route::get('/streets/{street}/building-numbers', [AddressLocationController::class, 'buildingNumbers'])
+            ->name('building-numbers');
+    });
+
+    // Department Management
+    Route::prefix('departments')->name('departments.')->group(function () {
+        Route::get('/', [DepartmentController::class, 'index'])
+            ->middleware('can:departments.view')
+            ->name('index');
+
+        Route::get('/create', [DepartmentController::class, 'create'])
+            ->middleware('can:departments.create')
+            ->name('create');
+
+        Route::post('/', [DepartmentController::class, 'store'])
+            ->middleware('can:departments.create')
+            ->name('store');
+
+        Route::get('/{department}/edit', [DepartmentController::class, 'edit'])
+            ->middleware('can:departments.update')
+            ->name('edit');
+
+        Route::put('/{department}', [DepartmentController::class, 'update'])
+            ->middleware('can:departments.update')
+            ->name('update');
+
+        Route::post('/{department}/deactivate', [DepartmentController::class, 'deactivate'])
+            ->middleware('can:departments.deactivate')
+            ->name('deactivate');
+
+        Route::post('/{department}/merge', [DepartmentController::class, 'merge'])
+            ->middleware('can:departments.merge')
+            ->name('merge');
+
+        Route::post('/{department}/reactivate', [DepartmentController::class, 'reactivate'])
+            ->middleware('can:departments.reactivate')
+            ->name('reactivate');
+    });
+
+    // Request Type Management
+    Route::prefix('request-types')->name('request-types.')->group(function () {
+        Route::get('/', [RequestTypeController::class, 'index'])
+            ->middleware('can:request-types.view')
+            ->name('index');
+
+        Route::get('/create', [RequestTypeController::class, 'create'])
+            ->middleware('can:request-types.create')
+            ->name('create');
+
+        Route::post('/', [RequestTypeController::class, 'store'])
+            ->middleware('can:request-types.create')
+            ->name('store');
+
+        Route::get('/{requestType}/edit', [RequestTypeController::class, 'edit'])
+            ->middleware('can:request-types.update')
+            ->name('edit');
+
+        Route::put('/{requestType}', [RequestTypeController::class, 'update'])
+            ->middleware('can:request-types.update')
+            ->name('update');
+
+        Route::post('/{requestType}/deactivate', [RequestTypeController::class, 'deactivate'])
+            ->middleware('can:request-types.deactivate')
+            ->name('deactivate');
+
+        Route::post('/{requestType}/reactivate', [RequestTypeController::class, 'reactivate'])
+            ->middleware('can:request-types.reactivate')
+            ->name('reactivate');
+    });
+
+    // Role & Permissions
+    Route::get('/roles/permissions', [RolePermissionController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\Role')
+        ->name('roles.permissions.index');
+
+    Route::get('/roles/{role}/permissions', [RolePermissionController::class, 'edit'])
+        ->middleware('can:updatePermissions,role')
+        ->name('roles.permissions.edit');
+
+    Route::put('/roles/{role}/permissions', [RolePermissionController::class, 'update'])
+        ->middleware('can:updatePermissions,role')
+        ->name('roles.permissions.update');
+
+    // Workflow Management
+    Route::middleware('can:workflows.view')->group(function () {
+        Route::get('/workflows', [WorkflowController::class, 'index'])
+            ->name('workflows.index');
+    });
+
+    Route::middleware('can:workflows.create')->group(function () {
+        Route::get('/workflows/create', [WorkflowController::class, 'create'])
+            ->name('workflows.create');
+
+        Route::post('/workflows', [WorkflowController::class, 'store'])
+            ->name('workflows.store');
+    });
+
+    Route::middleware('can:workflows.update')->group(function () {
+        Route::get('/workflows/{workflow}/edit', [WorkflowController::class, 'edit'])
+            ->name('workflows.edit');
+
+        Route::put('/workflows/{workflow}', [WorkflowController::class, 'update'])
+            ->name('workflows.update');
+    });
+
+    Route::middleware('can:workflows.activate')->group(function () {
+        Route::patch('/workflows/{workflow}/activate', [WorkflowController::class, 'activate'])
+            ->name('workflows.activate');
+
+        Route::patch('/workflows/{workflow}/reactivate', [WorkflowController::class, 'reactivate'])
+            ->name('workflows.reactivate');
+    });
+
+    Route::middleware('can:workflows.deactivate')->group(function () {
+        Route::patch('/workflows/{workflow}/deactivate', [WorkflowController::class, 'deactivate'])
+            ->name('workflows.deactivate');
+    });
+
+    // Workflow Version Management
+    Route::prefix('/workflows/{workflow}/versions')
+        ->name('workflows.versions.')
+        ->group(function () {
+            Route::get('/', [WorkflowVersionController::class, 'index'])
+                ->middleware('can:workflows.view')
+                ->name('index');
+
+            Route::post('/', [WorkflowVersionController::class, 'store'])
+                ->middleware('can:workflows.update')
+                ->name('store');
+
+            Route::post('/{version}/publish', [WorkflowVersionController::class, 'publish'])
+                ->middleware('can:workflows.update')
+                ->name('publish');
+        });
+
+    // Workflow Step Management
+    Route::prefix('/workflows/{workflow}/versions/{version}/steps')
+        ->name('workflows.versions.steps.')
+        ->group(function () {
+            Route::get('/', [WorkflowStepController::class, 'index'])
+                ->middleware('can:workflows.view')
+                ->name('index');
+
+            Route::get('/assignee-departments', [WorkflowStepController::class, 'departmentsForRole'])
+                ->middleware('can:workflows.update')
+                ->name('assignee-departments');
+
+            Route::get('/assignee-employees', [WorkflowStepController::class, 'employeesForRoleAndDepartment'])
+                ->middleware('can:workflows.update')
+                ->name('assignee-employees');
+
+            Route::get('/create', [WorkflowStepController::class, 'create'])
+                ->middleware('can:workflows.update')
+                ->name('create');
+
+            Route::post('/', [WorkflowStepController::class, 'store'])
+                ->middleware('can:workflows.update')
+                ->name('store');
+
+            Route::get('/{step}/edit', [WorkflowStepController::class, 'edit'])
+                ->middleware('can:workflows.update')
+                ->name('edit');
+
+            Route::put('/{step}', [WorkflowStepController::class, 'update'])
+                ->middleware('can:workflows.update')
+                ->name('update');
+
+            Route::delete('/{step}', [WorkflowStepController::class, 'destroy'])
+                ->middleware('can:workflows.update')
+                ->name('destroy');
+        });
+
+// Workflow Rule Management
+Route::prefix('/workflows/{workflow}/versions/{version}/rules')
+    ->name('workflows.versions.rules.')
+    ->group(function () {
+        Route::get('/', [WorkflowRuleController::class, 'index'])
+            ->middleware('can:workflows.view')
+            ->name('index');
+
+        Route::get('/create', [WorkflowRuleController::class, 'create'])
+            ->middleware('can:workflows.update')
+            ->name('create');
+
+        Route::post('/', [WorkflowRuleController::class, 'store'])
+            ->middleware('can:workflows.update')
+            ->name('store');
+
+        Route::get('/{rule}/edit', [WorkflowRuleController::class, 'edit'])
+            ->middleware('can:workflows.update')
+            ->name('edit');
+
+        Route::put('/{rule}', [WorkflowRuleController::class, 'update'])
+            ->middleware('can:workflows.update')
+            ->name('update');
+
+        Route::patch('/{rule}/activate', [WorkflowRuleController::class, 'activate'])
+            ->middleware('can:workflows.update')
+            ->name('activate');
+
+        Route::patch('/{rule}/deactivate', [WorkflowRuleController::class, 'deactivate'])
+            ->middleware('can:workflows.update')
+            ->name('deactivate');
+
+        Route::patch('/{rule}/reactivate', [WorkflowRuleController::class, 'reactivate'])
+            ->middleware('can
+    // Workflow Rule Condition Management
+    Route::prefix('/workflows/{workflow}/versions/{version}/rules/{rule}/conditions')
+        ->name('workflows.versions.rules.conditions.')
+        ->group(function () {
+            Route::get('/', [WorkflowRuleConditionController::class, 'index'])
+                ->middleware('can:workflows.view')
+                ->name('index');
+
+            Route::get('/create', [WorkflowRuleConditionController::class, 'create'])
+                ->middleware('can:workflows.update')
+                ->name('create');
+
+            Route::post('/', [WorkflowRuleConditionController::class, 'store'])
+                ->middleware('can:workflows.update')
+                ->name('store');
+
+            Route::get('/{condition}/edit', [WorkflowRuleConditionController::class, 'edit'])
+                ->middleware('can:workflows.update')
+                ->name('edit');
+
+            Route::put('/{condition}', [WorkflowRuleConditionController::class, 'update'])
+                ->middleware('can:workflows.update')
+                ->name('update');
+
+            Route::delete('/{condition}', [WorkflowRuleConditionController::class, 'destroy'])
+                ->middleware('can:workflows.update')
+                ->name('destroy');
+
+            Route::patch('/reorder', [WorkflowRuleConditionController::class, 'reorder'])
+                ->middleware('can:workflows.update')
+                ->name('reorder');
+        });
+:workflows.update')
+            ->name('reactivate');
+    });
+});
+

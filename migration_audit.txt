@@ -1,0 +1,2369 @@
+
+// ==================================================
+// FILE: 0001_01_01_000000_create_users_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password');
+            $table->rememberToken();
+            $table->timestamps();
+        });
+
+        Schema::create('password_reset_tokens', function (Blueprint $table) {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+
+        Schema::create('sessions', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->foreignId('user_id')->nullable()->index();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->longText('payload');
+            $table->integer('last_activity')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('users');
+        Schema::dropIfExists('password_reset_tokens');
+        Schema::dropIfExists('sessions');
+    }
+};
+
+
+// ==================================================
+// FILE: 0001_01_01_000001_create_cache_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('cache', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->mediumText('value');
+            $table->integer('expiration')->index();
+        });
+
+        Schema::create('cache_locks', function (Blueprint $table) {
+            $table->string('key')->primary();
+            $table->string('owner');
+            $table->integer('expiration')->index();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('cache');
+        Schema::dropIfExists('cache_locks');
+    }
+};
+
+
+// ==================================================
+// FILE: 0001_01_01_000002_create_jobs_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('queue')->index();
+            $table->longText('payload');
+            $table->unsignedTinyInteger('attempts');
+            $table->unsignedInteger('reserved_at')->nullable();
+            $table->unsignedInteger('available_at');
+            $table->unsignedInteger('created_at');
+        });
+
+        Schema::create('job_batches', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('name');
+            $table->integer('total_jobs');
+            $table->integer('pending_jobs');
+            $table->integer('failed_jobs');
+            $table->longText('failed_job_ids');
+            $table->mediumText('options')->nullable();
+            $table->integer('cancelled_at')->nullable();
+            $table->integer('created_at');
+            $table->integer('finished_at')->nullable();
+        });
+
+        Schema::create('failed_jobs', function (Blueprint $table) {
+            $table->id();
+            $table->string('uuid')->unique();
+            $table->text('connection');
+            $table->text('queue');
+            $table->longText('payload');
+            $table->longText('exception');
+            $table->timestamp('failed_at')->useCurrent();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('jobs');
+        Schema::dropIfExists('job_batches');
+        Schema::dropIfExists('failed_jobs');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_091428_update_users_table_for_ebpawos.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropUnique('users_email_unique');
+            $table->renameColumn('email', 'personal_email');
+        });
+
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('personal_email', 255)->change();
+            $table->unique('personal_email');
+
+            $table->dropColumn([
+                'email_verified_at',
+                'remember_token',
+            ]);
+
+            $table->string('name', 150)->change();
+
+            $table->unsignedBigInteger('department_id')->nullable();
+            $table->unsignedInteger('account_status_id')->nullable();
+            $table->unsignedInteger('onboarding_status_id');
+
+            $table->string('employee_number', 50)->unique();
+            $table->string('company_email', 255)->nullable()->unique();
+            $table->string('profile_image_path')->nullable();
+
+            $table->boolean('must_change_password')->default(true);
+
+            $table->unsignedBigInteger('registered_by')->nullable();
+            $table->unsignedBigInteger('company_email_recorded_by')->nullable();
+            $table->dateTime('company_email_recorded_at')->nullable();
+
+            $table->index('department_id');
+            $table->index('account_status_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropIndex('users_department_id_index');
+            $table->dropIndex('users_account_status_id_index');
+
+            $table->dropUnique('users_employee_number_unique');
+            $table->dropUnique('users_company_email_unique');
+            $table->dropUnique('users_personal_email_unique');
+
+            $table->dropColumn([
+                'department_id',
+                'account_status_id',
+                'onboarding_status_id',
+                'employee_number',
+                'company_email',
+                'profile_image_path',
+                'must_change_password',
+                'registered_by',
+                'company_email_recorded_by',
+                'company_email_recorded_at',
+            ]);
+
+            $table->string('name', 255)->change();
+            $table->renameColumn('personal_email', 'email');
+        });
+
+        Schema::table('users', function (Blueprint $table) {
+            $table->string('email', 255)->change();
+            $table->unique('email');
+
+            $table->timestamp('email_verified_at')->nullable();
+            $table->rememberToken();
+        });
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_092853_create_lookup_categories_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('lookup_categories', function (Blueprint $table) {
+            $table->increments('id');
+
+            $table->string('category_code', 100)->unique();
+            $table->string('category_name', 150);
+            $table->text('description')->nullable();
+
+            $table->boolean('is_active')->default(true);
+
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('lookup_categories');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_092925_create_lookup_values_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('lookup_values', function (Blueprint $table) {
+            $table->increments('id');
+
+            $table->unsignedInteger('category_id');
+
+            $table->string('value_code', 100);
+            $table->string('label', 150);
+            $table->text('description')->nullable();
+
+            $table->integer('sort_order')->nullable();
+
+            $table->boolean('is_active')->default(true);
+
+            $table->timestamps();
+
+            $table->unique(
+                ['category_id', 'value_code'],
+                'lookup_values_category_value_unique'
+            );
+
+            $table->foreign('category_id')
+                ->references('id')
+                ->on('lookup_categories');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('lookup_values');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093851_create_departments_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('departments', function (Blueprint $table) {
+            $table->id();
+
+            $table->string('department_name', 150)->unique();
+            $table->text('description')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('departments');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093857_create_department_manager_assignments_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('department_manager_assignments', function (Blueprint $table) {
+            $table->increments('id');
+
+            $table->unsignedBigInteger('department_id');
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('assigned_by')->nullable();
+
+            $table->string('assignment_type', 30);
+            $table->unsignedInteger('status_id');
+
+            $table->date('start_date')->nullable();
+            $table->date('end_date')->nullable();
+            $table->text('reason')->nullable();
+
+            $table->unsignedBigInteger('active_primary_department_id')
+                ->nullable()
+                ->unique();
+
+            $table->timestamps();
+
+            $table->index(
+                ['department_id', 'status_id'],
+                'department_manager_department_status_index'
+            );
+
+            $table->index('user_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('department_manager_assignments');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093902_create_roles_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('roles', function (Blueprint $table) {
+            $table->increments('id');
+
+            $table->string('role_name', 100)->unique();
+            $table->text('description')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('roles');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093907_create_permissions_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('permissions', function (Blueprint $table) {
+            $table->increments('id');
+
+            $table->string('permission_name', 150)->unique();
+            $table->text('description')->nullable();
+
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('permissions');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093912_create_role_user_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('role_user', function (Blueprint $table) {
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedInteger('role_id');
+
+            $table->dateTime('assigned_at')->nullable();
+
+            $table->primary(['user_id', 'role_id']);
+
+            $table->index('role_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('role_user');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093917_create_permission_role_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('permission_role', function (Blueprint $table) {
+            $table->unsignedInteger('permission_id');
+            $table->unsignedInteger('role_id');
+
+            $table->primary(['permission_id', 'role_id']);
+
+            $table->index('role_id');
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('permission_role');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093922_create_employee_invitations_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('employee_invitations', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedBigInteger('user_id');
+            $table->string('token_hash', 255)->unique();
+            $table->string('recipient_email', 255);
+            $table->unsignedBigInteger('sent_by')->nullable();
+            $table->unsignedInteger('invitation_status_id');
+            $table->dateTime('sent_at')->nullable();
+            $table->dateTime('expires_at');
+            $table->dateTime('activated_at')->nullable();
+            $table->timestamps();
+
+            $table->index('user_id');
+            $table->index('invitation_status_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('employee_invitations');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093927_create_countries_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('countries', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('country_name', 150)->unique();
+            $table->string('country_code', 3)->unique();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('countries');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093932_create_regions_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('regions', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('country_id');
+            $table->string('region_name', 150);
+            $table->timestamps();
+
+            $table->unique(['country_id', 'region_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('regions');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093937_create_cities_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('cities', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('region_id');
+            $table->string('city_name', 150);
+            $table->timestamps();
+
+            $table->unique(['region_id', 'city_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('cities');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093942_create_townships_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('townships', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('city_id');
+            $table->string('township_name', 150);
+            $table->timestamps();
+
+            $table->unique(['city_id', 'township_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('townships');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093948_create_wards_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('wards', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('township_id');
+            $table->string('ward_name', 150);
+            $table->timestamps();
+
+            $table->index(['township_id', 'ward_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('wards');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093953_create_streets_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('streets', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('ward_id');
+            $table->string('street_name', 150);
+            $table->timestamps();
+
+            $table->unique(['ward_id', 'street_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('streets');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_093959_create_building_numbers_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('building_numbers', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('street_id');
+            $table->string('building_number', 50);
+            $table->timestamps();
+
+            $table->unique(['street_id', 'building_number']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('building_numbers');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094005_create_addresses_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('addresses', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedBigInteger('user_id')->unique();
+            $table->unsignedInteger('building_number_id');
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('addresses');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094011_create_request_types_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('request_types', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('type_name', 150)->unique();
+            $table->text('description')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('request_types');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094016_create_requests_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('requests', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('reference_number', 100)->unique();
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedInteger('request_type_id');
+            $table->unsignedBigInteger('department_id');
+            $table->string('title', 255);
+            $table->text('description')->nullable();
+            $table->json('request_data')->nullable();
+            $table->unsignedInteger('status_id');
+            $table->dateTime('submitted_at')->nullable();
+            $table->timestamps();
+
+            $table->index('user_id');
+            $table->index('department_id');
+            $table->index('request_type_id');
+            $table->index('submitted_at');
+            $table->index('status_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('requests');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094022_create_request_attachments_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('request_attachments', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_id');
+            $table->unsignedBigInteger('uploaded_by')->nullable();
+            $table->string('original_filename', 255)->nullable();
+            $table->string('stored_filename', 255)->nullable();
+            $table->string('file_path', 500)->nullable();
+            $table->string('mime_type', 100)->nullable();
+            $table->unsignedBigInteger('file_size')->nullable();
+            $table->timestamps();
+
+            $table->index('request_id');
+            $table->index('uploaded_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('request_attachments');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094028_create_request_status_histories_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('request_status_histories', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_id');
+            $table->unsignedInteger('old_status_id')->nullable();
+            $table->unsignedInteger('new_status_id')->nullable();
+            $table->unsignedBigInteger('changed_by')->nullable();
+            $table->text('comment')->nullable();
+            $table->dateTime('changed_at')->nullable();
+
+            $table->index('request_id');
+            $table->index('changed_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('request_status_histories');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094034_create_workflow_rule_sets_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_rule_sets', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_type_id')->unique();
+            $table->unsignedInteger('default_workflow_version_id')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->timestamps();
+
+            $table->index('created_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_rule_sets');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094040_create_workflow_rules_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_rules', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_rule_set_id');
+            $table->unsignedInteger('workflow_version_id');
+            $table->string('rule_name', 150);
+            $table->integer('priority');
+            $table->boolean('is_active')->default(true);
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->timestamps();
+
+            $table->unique(
+                ['workflow_rule_set_id', 'priority'],
+                'workflow_rules_rule_set_priority_unique'
+            );
+
+            $table->index('workflow_version_id');
+            $table->index('created_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_rules');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094045_create_workflow_rule_conditions_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_rule_conditions', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_rule_id');
+            $table->integer('condition_order');
+            $table->string('field_key', 100);
+            $table->string('operator', 30);
+            $table->string('condition_value', 255);
+            $table->string('condition_value_to', 255)->nullable();
+            $table->timestamps();
+
+            $table->unique(
+                ['workflow_rule_id', 'condition_order'],
+                'workflow_rule_conditions_rule_order_unique'
+            );
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_rule_conditions');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094051_create_workflows_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflows', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_type_id');
+            $table->string('workflow_name', 150);
+            $table->text('description')->nullable();
+            $table->unsignedInteger('status_id');
+            $table->timestamps();
+
+            $table->index('request_type_id');
+            $table->index('status_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflows');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094056_create_workflow_versions_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_versions', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_id');
+            $table->integer('version_number');
+            $table->unsignedInteger('status_id');
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->dateTime('activated_at')->nullable();
+            $table->timestamps();
+
+            $table->unique(
+                ['workflow_id', 'version_number'],
+                'workflow_versions_workflow_version_unique'
+            );
+
+            $table->unique(['id', 'workflow_id']);
+            $table->index(['workflow_id', 'status_id']);
+            $table->index('created_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_versions');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094102_create_workflow_steps_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_steps', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_version_id');
+            $table->integer('step_order');
+            $table->string('step_name', 150);
+            $table->string('assignee_type', 50);
+            $table->unsignedInteger('assigned_role_id')->nullable();
+            $table->unsignedBigInteger('assigned_user_id')->nullable();
+            $table->timestamps();
+
+            $table->unique(
+                ['workflow_version_id', 'step_order'],
+                'workflow_steps_version_order_unique'
+            );
+
+            $table->unique(['id', 'workflow_version_id']);
+            $table->index('assigned_role_id');
+            $table->index('assigned_user_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_steps');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094109_create_workflow_instances_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_instances', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_id')->unique();
+            $table->unsignedInteger('workflow_version_id');
+            $table->unsignedInteger('current_step_id')->nullable();
+            $table->unsignedInteger('status_id');
+            $table->dateTime('started_at')->nullable();
+            $table->dateTime('completed_at')->nullable();
+            $table->timestamps();
+
+            $table->unique(['id', 'workflow_version_id']);
+            $table->index('status_id');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_instances');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094115_create_workflow_instance_histories_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('workflow_instance_histories', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_instance_id');
+            $table->unsignedInteger('workflow_version_id');
+            $table->string('event_type', 100);
+            $table->unsignedInteger('from_step_id')->nullable();
+            $table->unsignedInteger('to_step_id')->nullable();
+            $table->unsignedBigInteger('performed_by')->nullable();
+            $table->text('description')->nullable();
+            $table->dateTime('created_at')->nullable();
+
+            $table->index(['workflow_instance_id', 'created_at']);
+            $table->index('workflow_version_id');
+            $table->index('from_step_id');
+            $table->index('to_step_id');
+            $table->index('performed_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('workflow_instance_histories');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094122_create_approval_actions_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('approval_actions', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_instance_id');
+            $table->unsignedInteger('workflow_version_id');
+            $table->unsignedInteger('workflow_step_id');
+            $table->unsignedBigInteger('acted_by');
+            $table->unsignedInteger('action_id');
+            $table->text('comments')->nullable();
+            $table->dateTime('acted_at')->nullable();
+
+            $table->index(
+                ['workflow_instance_id', 'workflow_step_id'],
+                'approval_actions_instance_step_index'
+            );
+
+            $table->index('acted_by');
+            $table->index('acted_at');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('approval_actions');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094129_create_tasks_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('tasks', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('request_id');
+            $table->unsignedBigInteger('assigned_to');
+            $table->unsignedBigInteger('created_by')->nullable();
+            $table->unsignedInteger('workflow_instance_id')->nullable();
+            $table->unsignedInteger('workflow_version_id')->nullable();
+            $table->unsignedInteger('workflow_step_id')->nullable();
+            $table->string('task_title', 255);
+            $table->text('description')->nullable();
+            $table->unsignedInteger('status_id');
+            $table->unsignedInteger('priority_id');
+            $table->dateTime('due_date')->nullable();
+            $table->dateTime('completed_at')->nullable();
+            $table->timestamps();
+
+            $table->index(['assigned_to', 'status_id']);
+            $table->index('request_id');
+            $table->index('due_date');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('tasks');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094136_create_task_status_histories_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('task_status_histories', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('task_id');
+            $table->unsignedInteger('old_status_id')->nullable();
+            $table->unsignedInteger('new_status_id')->nullable();
+            $table->unsignedBigInteger('changed_by')->nullable();
+            $table->text('comment')->nullable();
+            $table->dateTime('changed_at')->nullable();
+
+            $table->index('task_id');
+            $table->index('changed_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('task_status_histories');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094143_create_task_assignment_histories_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('task_assignment_histories', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedInteger('task_id');
+            $table->unsignedBigInteger('previous_assigned_to')->nullable();
+            $table->unsignedBigInteger('new_assigned_to');
+            $table->unsignedBigInteger('reassigned_by');
+            $table->text('reason')->nullable();
+            $table->dateTime('assigned_at');
+
+            $table->index('task_id');
+            $table->index('previous_assigned_to');
+            $table->index('new_assigned_to');
+            $table->index('reassigned_by');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('task_assignment_histories');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094149_create_system_messages_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('system_messages', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('message_code', 100)->unique();
+            $table->string('title', 255)->nullable();
+            $table->text('message_template')->nullable();
+            $table->text('description')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('system_messages');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094155_create_notifications_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('notifications', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedInteger('notification_type_id');
+            $table->unsignedInteger('system_message_id')->nullable();
+            $table->string('title', 255)->nullable();
+            $table->text('message')->nullable();
+            $table->string('related_type', 100)->nullable();
+            $table->unsignedInteger('related_id')->nullable();
+            $table->dateTime('read_at')->nullable();
+            $table->timestamp('created_at')->useCurrent();
+
+            $table->index(['user_id', 'read_at']);
+            $table->index(['related_type', 'related_id']);
+            $table->index('created_at');
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::dropIfExists('notifications');
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_094201_create_audit_logs_table.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        Schema::create('audit_logs', function (Blueprint $table) {
+            $table->id();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        Schema::create('audit_logs', function (Blueprint $table) {
+            $table->increments('id');
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('action', 100);
+            $table->string('module', 100);
+            $table->text('description')->nullable();
+            $table->string('target_type', 100)->nullable();
+            $table->unsignedInteger('target_id')->nullable();
+            $table->string('ip_address', 45)->nullable();
+            $table->timestamp('created_at')->useCurrent();
+
+            $table->index('user_id');
+            $table->index('module');
+            $table->index(['target_type', 'target_id']);
+            $table->index('created_at');
+        });
+    }
+};
+
+
+// ==================================================
+// FILE: 2026_12_07_101058_add_ebpawos_foreign_keys.php
+// ==================================================
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations.
+     */
+    public function up(): void
+    {
+        // Users
+        Schema::table('users', function (Blueprint $table) {
+            $table->foreign('department_id')
+                ->references('id')
+                ->on('departments')
+                ->nullOnDelete();
+
+            $table->foreign('account_status_id')
+                ->references('id')
+                ->on('lookup_values')
+                ->nullOnDelete();
+
+            $table->foreign('onboarding_status_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign('registered_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign('company_email_recorded_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Department Manager Assignments
+        Schema::table('department_manager_assignments', function (Blueprint $table) {
+            $table->foreign('department_id')
+                ->references('id')
+                ->on('departments');
+
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('assigned_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign('active_primary_department_id')
+                ->references('id')
+                ->on('departments');
+        });
+
+        // Role User
+        Schema::table('role_user', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users')
+                ->cascadeOnDelete();
+
+            $table->foreign('role_id')
+                ->references('id')
+                ->on('roles')
+                ->cascadeOnDelete();
+        });
+
+        // Permission Role
+        Schema::table('permission_role', function (Blueprint $table) {
+            $table->foreign('permission_id')
+                ->references('id')
+                ->on('permissions')
+                ->cascadeOnDelete();
+
+            $table->foreign('role_id')
+                ->references('id')
+                ->on('roles')
+                ->cascadeOnDelete();
+        });
+
+        // Employee Invitations
+        Schema::table('employee_invitations', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('sent_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign('invitation_status_id')
+                ->references('id')
+                ->on('lookup_values');
+        });
+
+        // Address Hierarchy
+        Schema::table('regions', function (Blueprint $table) {
+            $table->foreign('country_id')
+                ->references('id')
+                ->on('countries');
+        });
+
+        Schema::table('cities', function (Blueprint $table) {
+            $table->foreign('region_id')
+                ->references('id')
+                ->on('regions');
+        });
+
+        Schema::table('townships', function (Blueprint $table) {
+            $table->foreign('city_id')
+                ->references('id')
+                ->on('cities');
+        });
+
+        Schema::table('wards', function (Blueprint $table) {
+            $table->foreign('township_id')
+                ->references('id')
+                ->on('townships');
+        });
+
+        Schema::table('streets', function (Blueprint $table) {
+            $table->foreign('ward_id')
+                ->references('id')
+                ->on('wards');
+        });
+
+        Schema::table('building_numbers', function (Blueprint $table) {
+            $table->foreign('street_id')
+                ->references('id')
+                ->on('streets');
+        });
+
+        // Addresses
+        Schema::table('addresses', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users')
+                ->cascadeOnDelete();
+
+            $table->foreign('building_number_id')
+                ->references('id')
+                ->on('building_numbers');
+        });
+
+        // Requests
+        Schema::table('requests', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('request_type_id')
+                ->references('id')
+                ->on('request_types');
+
+            $table->foreign('department_id')
+                ->references('id')
+                ->on('departments');
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+        });
+
+        // Request Attachments
+        Schema::table('request_attachments', function (Blueprint $table) {
+            $table->foreign('request_id')
+                ->references('id')
+                ->on('requests')
+                ->cascadeOnDelete();
+
+            $table->foreign('uploaded_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Request Status Histories
+        Schema::table('request_status_histories', function (Blueprint $table) {
+            $table->foreign('request_id')
+                ->references('id')
+                ->on('requests')
+                ->cascadeOnDelete();
+
+            $table->foreign('old_status_id')
+                ->references('id')
+                ->on('lookup_values')
+                ->nullOnDelete();
+
+            $table->foreign('new_status_id')
+                ->references('id')
+                ->on('lookup_values')
+                ->nullOnDelete();
+
+            $table->foreign('changed_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+
+        // Workflow Rule Sets
+        Schema::table('workflow_rule_sets', function (Blueprint $table) {
+            $table->foreign('request_type_id')
+                ->references('id')
+                ->on('request_types');
+
+            $table->foreign('created_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign('default_workflow_version_id')
+                ->references('id')
+                ->on('workflow_versions')
+                ->nullOnDelete();
+        });
+
+        // Workflow Rules
+        Schema::table('workflow_rules', function (Blueprint $table) {
+            $table->foreign('workflow_rule_set_id')
+                ->references('id')
+                ->on('workflow_rule_sets')
+                ->cascadeOnDelete();
+
+            $table->foreign('workflow_version_id')
+                ->references('id')
+                ->on('workflow_versions');
+
+            $table->foreign('created_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Workflow Rule Conditions
+        Schema::table('workflow_rule_conditions', function (Blueprint $table) {
+            $table->foreign('workflow_rule_id')
+                ->references('id')
+                ->on('workflow_rules')
+                ->cascadeOnDelete();
+        });
+
+        // Workflows
+        Schema::table('workflows', function (Blueprint $table) {
+            $table->foreign('request_type_id')
+                ->references('id')
+                ->on('request_types');
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+        });
+
+        // Workflow Versions
+        Schema::table('workflow_versions', function (Blueprint $table) {
+            $table->foreign('workflow_id')
+                ->references('id')
+                ->on('workflows')
+                ->cascadeOnDelete();
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign('created_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Workflow Steps
+        Schema::table('workflow_steps', function (Blueprint $table) {
+            $table->foreign('workflow_version_id')
+                ->references('id')
+                ->on('workflow_versions')
+                ->cascadeOnDelete();
+
+            $table->foreign('assigned_role_id')
+                ->references('id')
+                ->on('roles')
+                ->nullOnDelete();
+
+            $table->foreign('assigned_user_id')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Workflow Instances
+        Schema::table('workflow_instances', function (Blueprint $table) {
+            $table->foreign('request_id')
+                ->references('id')
+                ->on('requests');
+
+            $table->foreign('workflow_version_id')
+                ->references('id')
+                ->on('workflow_versions');
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign(
+                ['current_step_id', 'workflow_version_id'],
+                'workflow_instances_current_step_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_steps');
+        });
+
+        // Workflow Instance Histories
+        Schema::table('workflow_instance_histories', function (Blueprint $table) {
+            $table->foreign(
+                ['workflow_instance_id', 'workflow_version_id'],
+                'workflow_histories_instance_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_instances')
+                ->cascadeOnDelete();
+
+            $table->foreign(
+                ['from_step_id', 'workflow_version_id'],
+                'workflow_histories_from_step_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_steps');
+
+            $table->foreign(
+                ['to_step_id', 'workflow_version_id'],
+                'workflow_histories_to_step_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_steps');
+
+            $table->foreign('performed_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Approval Actions
+        Schema::table('approval_actions', function (Blueprint $table) {
+            $table->foreign(
+                ['workflow_instance_id', 'workflow_version_id'],
+                'approval_actions_instance_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_instances')
+                ->cascadeOnDelete();
+
+            $table->foreign(
+                ['workflow_step_id', 'workflow_version_id'],
+                'approval_actions_step_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_steps');
+
+            $table->foreign('acted_by')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('action_id')
+                ->references('id')
+                ->on('lookup_values');
+        });
+
+        // Tasks
+        Schema::table('tasks', function (Blueprint $table) {
+            $table->foreign('request_id')
+                ->references('id')
+                ->on('requests');
+
+            $table->foreign('assigned_to')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('created_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign(
+                ['workflow_instance_id', 'workflow_version_id'],
+                'tasks_instance_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_instances');
+
+            $table->foreign(
+                ['workflow_step_id', 'workflow_version_id'],
+                'tasks_step_version_fk'
+            )
+                ->references(['id', 'workflow_version_id'])
+                ->on('workflow_steps');
+
+            $table->foreign('status_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign('priority_id')
+                ->references('id')
+                ->on('lookup_values');
+        });
+
+        // Task Status Histories
+        Schema::table('task_status_histories', function (Blueprint $table) {
+            $table->foreign('task_id')
+                ->references('id')
+                ->on('tasks')
+                ->cascadeOnDelete();
+
+            $table->foreign('old_status_id')
+                ->references('id')
+                ->on('lookup_values')
+                ->nullOnDelete();
+
+            $table->foreign('new_status_id')
+                ->references('id')
+                ->on('lookup_values')
+                ->nullOnDelete();
+
+            $table->foreign('changed_by')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+
+        // Task Assignment Histories
+        Schema::table('task_assignment_histories', function (Blueprint $table) {
+            $table->foreign('task_id')
+                ->references('id')
+                ->on('tasks')
+                ->cascadeOnDelete();
+
+            $table->foreign('previous_assigned_to')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+
+            $table->foreign('new_assigned_to')
+                ->references('id')
+                ->on('users');
+
+            $table->foreign('reassigned_by')
+                ->references('id')
+                ->on('users');
+        });
+
+        // Notifications
+        Schema::table('notifications', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users')
+                ->cascadeOnDelete();
+
+            $table->foreign('notification_type_id')
+                ->references('id')
+                ->on('lookup_values');
+
+            $table->foreign('system_message_id')
+                ->references('id')
+                ->on('system_messages')
+                ->nullOnDelete();
+        });
+
+        // Audit Logs
+        Schema::table('audit_logs', function (Blueprint $table) {
+            $table->foreign('user_id')
+                ->references('id')
+                ->on('users')
+                ->nullOnDelete();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+
+    public function down(): void
+    {
+        // Audit Logs
+        Schema::table('audit_logs', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+        });
+
+        // Notifications
+        Schema::table('notifications', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['notification_type_id']);
+            $table->dropForeign(['system_message_id']);
+        });
+
+        // Task Assignment Histories
+        Schema::table('task_assignment_histories', function (Blueprint $table) {
+            $table->dropForeign(['task_id']);
+            $table->dropForeign(['previous_assigned_to']);
+            $table->dropForeign(['new_assigned_to']);
+            $table->dropForeign(['reassigned_by']);
+        });
+
+        // Task Status Histories
+        Schema::table('task_status_histories', function (Blueprint $table) {
+            $table->dropForeign(['task_id']);
+            $table->dropForeign(['old_status_id']);
+            $table->dropForeign(['new_status_id']);
+            $table->dropForeign(['changed_by']);
+        });
+
+        // Tasks
+        Schema::table('tasks', function (Blueprint $table) {
+            $table->dropForeign('tasks_instance_version_fk');
+            $table->dropForeign('tasks_step_version_fk');
+            $table->dropForeign(['request_id']);
+            $table->dropForeign(['assigned_to']);
+            $table->dropForeign(['created_by']);
+            $table->dropForeign(['status_id']);
+            $table->dropForeign(['priority_id']);
+        });
+
+        // Approval Actions
+        Schema::table('approval_actions', function (Blueprint $table) {
+            $table->dropForeign('approval_actions_instance_version_fk');
+            $table->dropForeign('approval_actions_step_version_fk');
+            $table->dropForeign(['acted_by']);
+            $table->dropForeign(['action_id']);
+        });
+
+        // Workflow Instance Histories
+        Schema::table('workflow_instance_histories', function (Blueprint $table) {
+            $table->dropForeign('workflow_histories_instance_version_fk');
+            $table->dropForeign('workflow_histories_from_step_version_fk');
+            $table->dropForeign('workflow_histories_to_step_version_fk');
+            $table->dropForeign(['performed_by']);
+        });
+
+        // Workflow Instances
+        Schema::table('workflow_instances', function (Blueprint $table) {
+            $table->dropForeign('workflow_instances_current_step_version_fk');
+            $table->dropForeign(['request_id']);
+            $table->dropForeign(['workflow_version_id']);
+            $table->dropForeign(['status_id']);
+        });
+
+        // Workflow Steps
+        Schema::table('workflow_steps', function (Blueprint $table) {
+            $table->dropForeign(['workflow_version_id']);
+            $table->dropForeign(['assigned_role_id']);
+            $table->dropForeign(['assigned_user_id']);
+        });
+
+        // Workflow Versions
+        Schema::table('workflow_versions', function (Blueprint $table) {
+            $table->dropForeign(['workflow_id']);
+            $table->dropForeign(['status_id']);
+            $table->dropForeign(['created_by']);
+        });
+
+        // Workflows
+        Schema::table('workflows', function (Blueprint $table) {
+            $table->dropForeign(['request_type_id']);
+            $table->dropForeign(['status_id']);
+        });
+
+        // Workflow Rule Conditions
+        Schema::table('workflow_rule_conditions', function (Blueprint $table) {
+            $table->dropForeign(['workflow_rule_id']);
+        });
+
+        // Workflow Rules
+        Schema::table('workflow_rules', function (Blueprint $table) {
+            $table->dropForeign(['workflow_rule_set_id']);
+            $table->dropForeign(['workflow_version_id']);
+            $table->dropForeign(['created_by']);
+        });
+
+        // Workflow Rule Sets
+        Schema::table('workflow_rule_sets', function (Blueprint $table) {
+            $table->dropForeign(['request_type_id']);
+            $table->dropForeign(['created_by']);
+            $table->dropForeign(['default_workflow_version_id']);
+        });
+
+        // Request Status Histories
+        Schema::table('request_status_histories', function (Blueprint $table) {
+            $table->dropForeign(['request_id']);
+            $table->dropForeign(['old_status_id']);
+            $table->dropForeign(['new_status_id']);
+            $table->dropForeign(['changed_by']);
+        });
+
+        // Request Attachments
+        Schema::table('request_attachments', function (Blueprint $table) {
+            $table->dropForeign(['request_id']);
+            $table->dropForeign(['uploaded_by']);
+        });
+
+        // Requests
+        Schema::table('requests', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['request_type_id']);
+            $table->dropForeign(['department_id']);
+            $table->dropForeign(['status_id']);
+        });
+
+        // Addresses
+        Schema::table('addresses', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['building_number_id']);
+        });
+
+        // Address Hierarchy
+        Schema::table('building_numbers', function (Blueprint $table) {
+            $table->dropForeign(['street_id']);
+        });
+
+        Schema::table('streets', function (Blueprint $table) {
+            $table->dropForeign(['ward_id']);
+        });
+
+        Schema::table('wards', function (Blueprint $table) {
+            $table->dropForeign(['township_id']);
+        });
+
+        Schema::table('townships', function (Blueprint $table) {
+            $table->dropForeign(['city_id']);
+        });
+
+        Schema::table('cities', function (Blueprint $table) {
+            $table->dropForeign(['region_id']);
+        });
+
+        Schema::table('regions', function (Blueprint $table) {
+            $table->dropForeign(['country_id']);
+        });
+
+        // Employee Invitations
+        Schema::table('employee_invitations', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['sent_by']);
+            $table->dropForeign(['invitation_status_id']);
+        });
+
+        // Permission Role
+        Schema::table('permission_role', function (Blueprint $table) {
+            $table->dropForeign(['permission_id']);
+            $table->dropForeign(['role_id']);
+        });
+
+        // Role User
+        Schema::table('role_user', function (Blueprint $table) {
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['role_id']);
+        });
+
+        // Department Manager Assignments
+        Schema::table('department_manager_assignments', function (Blueprint $table) {
+            $table->dropForeign(['department_id']);
+            $table->dropForeign(['user_id']);
+            $table->dropForeign(['assigned_by']);
+            $table->dropForeign(['status_id']);
+            $table->dropForeign(['active_primary_department_id']);
+        });
+
+        // Users
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropForeign(['department_id']);
+            $table->dropForeign(['account_status_id']);
+            $table->dropForeign(['onboarding_status_id']);
+            $table->dropForeign(['registered_by']);
+            $table->dropForeign(['company_email_recorded_by']);
+        });
+    }
+};
+

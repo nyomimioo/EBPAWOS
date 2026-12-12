@@ -1,0 +1,98 @@
+﻿
+services:
+  app:
+    build:
+      context: ./docker/php
+      dockerfile: Dockerfile
+    container_name: ebpawos_app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - ebpawos
+
+  assets:
+    build:
+      context: ./docker/node
+      dockerfile: Dockerfile
+    container_name: ebpawos_assets
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+    restart: "no"
+    networks:
+      - ebpawos
+
+  nginx:
+    image: nginx:alpine
+    container_name: ebpawos_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - ./backend:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      app:
+        condition: service_started
+      assets:
+        condition: service_completed_successfully
+    networks:
+      - ebpawos
+
+  db:
+    image: mysql:8.0
+    container_name: ebpawos_db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ebpawos_intern_project
+      MYSQL_ROOT_PASSWORD: root_secret_change_me
+      MYSQL_USER: ebpawos_user
+      MYSQL_PASSWORD: "ebpawos@123"
+    ports:
+      - "3308:3306"
+    volumes:
+      - ebpawos_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot_secret_change_me"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ebpawos
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: ebpawos_phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+    ports:
+      - "8082:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - ebpawos
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ebpawos_mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    networks:
+      - ebpawos
+
+networks:
+  ebpawos:
+    driver: bridge
+
+volumes:
+  ebpawos_mysql_data:
+    driver: local
