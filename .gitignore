@@ -1,0 +1,8 @@
+
+# Local temporary and sensitive artifacts
+/backend/ersUserDesktopEBPAWOS
+/backend/sword_verify*
+
+# Temporary backup files
+/backend/resources/views/layouts/app.blade.php.before-position-navigation
+/backend/routes/web.php.bak

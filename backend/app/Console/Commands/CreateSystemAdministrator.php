@@ -14,6 +14,7 @@ use Illuminate\Validation\ValidationException;
 
 class CreateSystemAdministrator extends Command
 {
+    ////admin@2026!
     //systemadmin@2026
     protected $signature = 'ebpawos:create-admin';
 

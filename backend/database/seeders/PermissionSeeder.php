@@ -42,6 +42,13 @@ class PermissionSeeder extends Seeder
                 'merge',
                 'reactivate',
             ],
+            'positions' => [
+                'view',
+                'create',
+                'update',
+                'deactivate',
+                'reactivate',
+            ],
             'request-types' => [
                 'view',
                 'create',

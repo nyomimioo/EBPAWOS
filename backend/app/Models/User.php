@@ -16,15 +16,11 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
         'name',
         'employee_number',
         'department_id',
+        'position_id',
         'personal_email',
         'company_email',
         'profile_image_path',
@@ -40,28 +36,24 @@ class User extends Authenticatable
         'gender_id',
     ];
 
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
     protected $hidden = [
         'password',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
             'must_change_password' => 'boolean',
             'company_email_recorded_at' => 'datetime',
+            'last_login_at' => 'datetime',
             'date_of_birth' => 'date',
             'password' => 'hashed',
         ];
+    }
+
+    public function position(): BelongsTo
+    {
+        return $this->belongsTo(Position::class);
     }
 
     public function department(): BelongsTo
@@ -128,8 +120,6 @@ class User extends Authenticatable
             })
             ->exists();
     }
-
-
 
     public function departmentManagerAssignments(): HasMany
     {

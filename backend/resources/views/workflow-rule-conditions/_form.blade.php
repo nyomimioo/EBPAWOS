@@ -137,17 +137,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
         operatorSelect.innerHTML = '<option value="">Select an operator</option>';
 
-        availableOperators.forEach(function (operator) {
+        Object.entries(availableOperators).forEach(function ([operator, label]) {
             const option = document.createElement('option');
             option.value = operator;
-            option.textContent = operator.replaceAll('_', ' ');
+            option.textContent = label;
             operatorSelect.appendChild(option);
         });
 
-        if (availableOperators.includes(preferredOperator)) {
+        if (Object.prototype.hasOwnProperty.call(availableOperators, preferredOperator)) {
             operatorSelect.value = preferredOperator;
-        } else if (availableOperators.length === 1) {
-            operatorSelect.value = availableOperators[0];
+        } else {
+            const operatorKeys = Object.keys(availableOperators);
+
+            if (operatorKeys.length === 1) {
+                operatorSelect.value = operatorKeys[0];
+            }
         }
 
         updateBetweenVisibility();
@@ -171,3 +175,4 @@ document.addEventListener('DOMContentLoaded', function () {
     updateOperators(oldOperator);
 });
 </script>
+

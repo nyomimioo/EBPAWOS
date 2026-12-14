@@ -3,14 +3,20 @@
 namespace App\Providers;
 
 use App\Contracts\AddressLocationRepositoryInterface;
+use App\Contracts\AuditLogRepositoryInterface;
+use App\Contracts\AuditLogServiceInterface;
 use App\Contracts\DashboardRepositoryInterface;
 use App\Contracts\DepartmentRepositoryInterface;
 use App\Contracts\DepartmentServiceInterface;
+use App\Contracts\PositionRepositoryInterface;
+use App\Contracts\PositionServiceInterface;
 use App\Contracts\ProfileRepositoryInterface;
+use App\Contracts\ReportsRepositoryInterface;
+use App\Contracts\ReportsServiceInterface;
+use App\Contracts\ReportsExportServiceInterface;
 use App\Contracts\RequestTypeRepositoryInterface;
 use App\Contracts\RequestTypeServiceInterface;
 use App\Contracts\RolePermissionRepositoryInterface;
-
 use App\Contracts\WorkflowRepositoryInterface;
 use App\Contracts\WorkflowServiceInterface;
 use App\Contracts\WorkflowVersionRepositoryInterface;
@@ -21,32 +27,50 @@ use App\Contracts\WorkflowRuleRepositoryInterface;
 use App\Contracts\WorkflowRuleServiceInterface;
 use App\Contracts\WorkflowRuleConditionRepositoryInterface;
 use App\Contracts\WorkflowRuleConditionServiceInterface;
+use App\Contracts\WorkflowRuleEvaluatorInterface;
+use App\Contracts\NotificationRepositoryInterface;
+use App\Contracts\NotificationServiceInterface;
+use App\Contracts\UserRepositoryInterface;
+use App\Contracts\UserServiceInterface;
 
 use App\Repositories\AddressLocationRepository;
+use App\Repositories\AuditLogRepository;
 use App\Repositories\DashboardRepository;
 use App\Repositories\DepartmentRepository;
+use App\Repositories\PositionRepository;
 use App\Repositories\ProfileRepository;
+use App\Repositories\ReportsRepository;
 use App\Repositories\RequestTypeRepository;
 use App\Repositories\RolePermissionRepository;
-
 use App\Repositories\WorkflowRepository;
 use App\Repositories\WorkflowVersionRepository;
 use App\Repositories\WorkflowStepRepository;
 use App\Repositories\WorkflowRuleRepository;
 use App\Repositories\WorkflowRuleConditionRepository;
+use App\Repositories\NotificationRepository;
+use App\Repositories\UserRepository;
 
+use App\Services\AuditLogService;
 use App\Services\DepartmentService;
+use App\Services\PositionService;
 use App\Services\RequestTypeService;
+use App\Services\ReportsService;
+use App\Services\ReportsExportService;
 use App\Services\WorkflowService;
 use App\Services\WorkflowVersionService;
 use App\Services\WorkflowStepService;
 use App\Services\WorkflowRuleService;
 use App\Services\WorkflowRuleConditionService;
+use App\Services\WorkflowRuleEvaluatorService;
+use App\Services\NotificationService;
+use App\Services\UserService;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -66,14 +90,28 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(WorkflowRuleServiceInterface::class, WorkflowRuleService::class);
         $this->app->bind(WorkflowRuleConditionRepositoryInterface::class, WorkflowRuleConditionRepository::class);
         $this->app->bind(WorkflowRuleConditionServiceInterface::class, WorkflowRuleConditionService::class);
+        $this->app->bind(WorkflowRuleEvaluatorInterface::class, WorkflowRuleEvaluatorService::class);
+        $this->app->bind(NotificationRepositoryInterface::class, NotificationRepository::class);
+        $this->app->bind(NotificationServiceInterface::class, NotificationService::class);
 
         $this->app->bind(ProfileRepositoryInterface::class, ProfileRepository::class);
+        $this->app->bind(ReportsRepositoryInterface::class, ReportsRepository::class);
+        $this->app->bind(ReportsServiceInterface::class, ReportsService::class);
+        $this->app->bind(ReportsExportServiceInterface::class, ReportsExportService::class);
         $this->app->bind(DashboardRepositoryInterface::class, DashboardRepository::class);
         $this->app->bind(RolePermissionRepositoryInterface::class, RolePermissionRepository::class);
         $this->app->bind(AddressLocationRepositoryInterface::class, AddressLocationRepository::class);
+        $this->app->bind(AuditLogRepositoryInterface::class, AuditLogRepository::class);
+        $this->app->bind(AuditLogServiceInterface::class, AuditLogService::class);
 
         $this->app->bind(DepartmentRepositoryInterface::class, DepartmentRepository::class);
         $this->app->bind(DepartmentServiceInterface::class, DepartmentService::class);
+
+        $this->app->bind(PositionRepositoryInterface::class, PositionRepository::class);
+        $this->app->bind(PositionServiceInterface::class, PositionService::class);
+
+        $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
+        $this->app->bind(UserServiceInterface::class, UserService::class);
 
         $this->app->bind(RequestTypeRepositoryInterface::class, RequestTypeRepository::class);
         $this->app->bind(RequestTypeServiceInterface::class, RequestTypeService::class);
@@ -82,7 +120,23 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::before(function ($user, string $ability) {
+            if (! str_contains($ability, '.')) {
+                return null;
+            }
+
             return $user->hasPermission($ability) ? true : null;
+        });
+
+        View::composer('layouts.app', function ($view) {
+            $user = Auth::user();
+            $unreadNotificationCount = 0;
+
+            if ($user && Gate::forUser($user)->allows('notifications.view')) {
+                $unreadNotificationCount = app(NotificationServiceInterface::class)
+                    ->getUnreadNotificationCountForUser((int) $user->getAuthIdentifier());
+            }
+
+            $view->with('unreadNotificationCount', $unreadNotificationCount);
         });
 
         RateLimiter::for('login', function (Request $request) {
@@ -94,3 +148,4 @@ class AppServiceProvider extends ServiceProvider
         });
     }
 }
+

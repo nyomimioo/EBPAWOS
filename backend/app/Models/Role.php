@@ -13,6 +13,16 @@ class Role extends Model
         'description',
     ];
 
+    public function positions(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Position::class,
+            'position_role',
+            'role_id',
+            'position_id'
+        )->withPivot('assigned_at');
+    }
+
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'role_user', 'role_id', 'user_id')

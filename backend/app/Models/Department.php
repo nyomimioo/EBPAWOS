@@ -26,6 +26,11 @@ class Department extends Model
         ];
     }
 
+    public function positions(): HasMany
+    {
+        return $this->hasMany(Position::class);
+    }
+
     public function users(): HasMany
     {
         return $this->hasMany(User::class);

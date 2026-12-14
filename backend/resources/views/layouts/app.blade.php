@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 
 <head>
@@ -55,7 +55,7 @@
                 </details>
 
                 {{-- Organization --}}
-                <details class="group" @if(request()->routeIs('departments.*')) open @endif>
+                <details class="group" @if(request()->routeIs('users.*', 'departments.*', 'positions.*')) open @endif>
                     <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
                         <span>Organization</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -64,13 +64,14 @@
                     </summary>
 
                     <div class="mt-1 space-y-1">
+
                         @if(auth()->user()->hasPermission('users.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
-                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a4 4 0 1 0 0-8m4 19v-2a4 4 0 0 0-3-3.87" />
-                            </svg>
-                            User Management
-                        </div>
+                        <a href="{{ route('users.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('users.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+    <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1a4 4 0 1 0 0-8m4 19v-2a4 4 0 0 0-3-3.87" />
+    </svg>
+    User Management
+</a>
                         @endif
 
                         @if(auth()->user()->hasPermission('departments.view'))
@@ -81,11 +82,21 @@
                             Department Management
                         </a>
                         @endif
+
+                        @if(auth()->user()->hasPermission('positions.view'))
+                        <a href="{{ route('positions.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('positions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 21h16M6 21V7l6-4 6 4v14M9 10h.01M15 10h.01M9 14h.01M15 14h.01M10 21v-4h4v4" />
+                            </svg>
+                            Position Management
+                        </a>
+                        @endif
+
                     </div>
                 </details>
 
                 {{-- Access Control --}}
-                <details class="group">
+                <details class="group" @if(request()->routeIs('roles.permissions.*')) open @endif>
                     <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
                         <span>Access Control</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -94,25 +105,18 @@
                     </summary>
 
                     <div class="mt-1 space-y-1">
-                        @if(auth()->user()->hasPermission('roles.view'))
+
+                        @if(auth()->user()->hasPermission('roles.view') || auth()->user()->hasPermission('permissions.view'))
                         <a href="{{ route('roles.permissions.index') }}"
                             class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('roles.permissions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
 
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4" />
                             </svg>
-                            Role &amp; Permissions
+                            Role &amp; Permission Management
                         </a>
                         @endif
 
-                        @if(auth()->user()->hasPermission('permissions.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
-                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m-6-8h6m-9 13h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2Z" />
-                            </svg>
-                            Permission Management
-                        </div>
-                        @endif
                     </div>
                 </details>
 
@@ -138,12 +142,12 @@
 
                         @if(auth()->user()->hasPermission('workflows.view'))
                         <a href="{{ route('workflows.index') }}"
-    class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('workflows.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
-    <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h12l-3-3m3 3-3 3M20 17H8l3 3m-3-3 3-3" />
-    </svg>
-    Workflow Management
-</a>
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('workflows.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h12l-3-3m3 3-3 3M20 17H8l3 3m-3-3 3-3" />
+                            </svg>
+                            Workflow Management
+                        </a>
                         @endif
 
                         @if(auth()->user()->hasPermission('requests.view'))
@@ -167,7 +171,7 @@
                 </details>
 
                 {{-- Monitoring --}}
-                <details class="group">
+                <details class="group" @if(request()->routeIs('reports.*', 'audit-logs.*', 'notifications.*')) open @endif>
                     <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
                         <span>Monitoring</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -176,22 +180,41 @@
                     </summary>
 
                     <div class="mt-1 space-y-1">
+                        @if(auth()->user()->hasPermission('notifications.view'))
+                        <a href="{{ route('notifications.index') }}"
+                           class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('notifications.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
+                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0" />
+                            </svg>
+                            Notifications
+                            @if($unreadNotificationCount > 0)
+                            <span
+                                aria-label="{{ $unreadNotificationCount }} unread notifications"
+                                class="inline-flex min-w-5 items-center justify-center rounded-full bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#142D4E]">
+                                {{ $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount }}
+                            </span>
+                            @endif
+                        </a>
+                        @endif
+
                         @if(auth()->user()->hasPermission('reports.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
+                        <a href="{{ route('reports.index') }}"
+                           class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('reports.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 19V5m0 14h16M8 15v-4m4 4V8m4 7v-6m4 6V4" />
                             </svg>
                             Reports
-                        </div>
+                        </a>
                         @endif
 
                         @if(auth()->user()->hasPermission('audit-logs.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
+                        <a href="{{ route('audit-logs.index') }}"
+                           class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('audit-logs.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
                             </svg>
                             Audit Logs
-                        </div>
+                        </a>
                         @endif
                     </div>
                 </details>
@@ -315,10 +338,8 @@
         </div>
 
     </div>
-
     @endauth
     @stack('scripts')
-
 
 </body>
 

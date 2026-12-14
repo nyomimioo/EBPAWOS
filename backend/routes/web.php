@@ -2,9 +2,13 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Web\AddressLocationController;
+use App\Http\Controllers\Web\AuditLogController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DepartmentController;
+use App\Http\Controllers\Web\NotificationController;
+use App\Http\Controllers\Web\PositionController;
 use App\Http\Controllers\Web\ProfileController;
+use App\Http\Controllers\Web\ReportsController;
 use App\Http\Controllers\Web\RequestTypeController;
 use App\Http\Controllers\Web\RolePermissionController;
 use App\Http\Controllers\Web\WorkflowController;
@@ -12,6 +16,7 @@ use App\Http\Controllers\Web\WorkflowVersionController;
 use App\Http\Controllers\Web\WorkflowStepController;
 use App\Http\Controllers\Web\WorkflowRuleController;
 use App\Http\Controllers\Web\WorkflowRuleConditionController;
+use App\Http\Controllers\Web\UserController;
 use Illuminate\Support\Facades\Route;
 
 // Authentication routes
@@ -26,6 +31,34 @@ Route::middleware('guest')->group(function () {
 
 // Authenticated routes
 Route::middleware('auth')->group(function () {
+
+    Route::get('/notifications', [NotificationController::class, 'index'])
+        ->middleware('can:notifications.view')
+        ->name('notifications.index');
+
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])
+        ->middleware('can:notifications.mark-read')
+        ->name('notifications.read-all');
+
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])
+        ->whereNumber('notification')
+        ->middleware('can:notifications.mark-read')
+        ->name('notifications.read');
+
+    // Audit Logs (System Administrator only - Read Only)
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])
+        ->middleware('can:audit-logs.view')
+        ->name('audit-logs.index');
+    // Reports
+    Route::get('/reports', [ReportsController::class, 'index'])
+        ->middleware('can:reports.view')
+        ->name('reports.index');
+
+    // Reports Export
+    Route::get('/reports/export/{format}', [ReportsController::class, 'export'])
+        ->whereIn('format', ['xlsx', 'pdf', 'csv'])
+        ->middleware('can:reports.export')
+        ->name('reports.export');
 
     // Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])
@@ -71,6 +104,41 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/streets/{street}/building-numbers', [AddressLocationController::class, 'buildingNumbers'])
             ->name('building-numbers');
+    });
+
+    // User Management
+    Route::prefix('users')->name('users.')->group(function () {
+        Route::get('/create', [UserController::class, 'create'])
+            ->middleware('can:users.register')
+            ->name('create');
+
+        Route::post('/', [UserController::class, 'store'])
+            ->middleware('can:users.register')
+            ->name('store');
+
+        Route::get('/', [UserController::class, 'index'])
+            ->middleware('can:users.view')
+            ->name('index');
+
+        Route::get('/{user}', [UserController::class, 'show'])
+            ->middleware('can:users.view')
+            ->whereNumber('user')
+            ->name('show');
+    });
+    // Position Management
+    Route::prefix('positions')->name('positions.')->group(function () {
+        Route::get('/by-department/{department}', [PositionController::class, 'byDepartment'])
+            ->whereNumber('department')
+            ->middleware('can:users.register')
+            ->name('by-department');
+
+        Route::get('/', [PositionController::class, 'index'])->middleware('can:positions.view')->name('index');
+        Route::get('/create', [PositionController::class, 'create'])->middleware('can:positions.create')->name('create');
+        Route::post('/', [PositionController::class, 'store'])->middleware('can:positions.create')->name('store');
+        Route::get('/{position}/edit', [PositionController::class, 'edit'])->middleware('can:positions.update')->name('edit');
+        Route::put('/{position}', [PositionController::class, 'update'])->middleware('can:positions.update')->name('update');
+        Route::post('/{position}/deactivate', [PositionController::class, 'deactivate'])->middleware('can:positions.deactivate')->name('deactivate');
+        Route::post('/{position}/reactivate', [PositionController::class, 'reactivate'])->middleware('can:positions.reactivate')->name('reactivate');
     });
 
     // Department Management
@@ -242,39 +310,42 @@ Route::middleware('auth')->group(function () {
         });
 
 // Workflow Rule Management
-Route::prefix('/workflows/{workflow}/versions/{version}/rules')
-    ->name('workflows.versions.rules.')
-    ->group(function () {
-        Route::get('/', [WorkflowRuleController::class, 'index'])
-            ->middleware('can:workflows.view')
-            ->name('index');
+    Route::prefix('/workflows/{workflow}/versions/{version}/rules')
+        ->name('workflows.versions.rules.')
+        ->group(function () {
+            Route::get('/', [WorkflowRuleController::class, 'index'])
+                ->middleware('can:workflows.view')
+                ->name('index');
 
-        Route::get('/create', [WorkflowRuleController::class, 'create'])
-            ->middleware('can:workflows.update')
-            ->name('create');
+            Route::get('/create', [WorkflowRuleController::class, 'create'])
+                ->middleware('can:workflows.update')
+                ->name('create');
 
-        Route::post('/', [WorkflowRuleController::class, 'store'])
-            ->middleware('can:workflows.update')
-            ->name('store');
+            Route::post('/', [WorkflowRuleController::class, 'store'])
+                ->middleware('can:workflows.update')
+                ->name('store');
 
-        Route::get('/{rule}/edit', [WorkflowRuleController::class, 'edit'])
-            ->middleware('can:workflows.update')
-            ->name('edit');
+            Route::get('/{rule}/edit', [WorkflowRuleController::class, 'edit'])
+                ->middleware('can:workflows.update')
+                ->name('edit');
 
-        Route::put('/{rule}', [WorkflowRuleController::class, 'update'])
-            ->middleware('can:workflows.update')
-            ->name('update');
+            Route::put('/{rule}', [WorkflowRuleController::class, 'update'])
+                ->middleware('can:workflows.update')
+                ->name('update');
 
-        Route::patch('/{rule}/activate', [WorkflowRuleController::class, 'activate'])
-            ->middleware('can:workflows.update')
-            ->name('activate');
+            Route::patch('/{rule}/activate', [WorkflowRuleController::class, 'activate'])
+                ->middleware('can:workflows.update')
+                ->name('activate');
 
-        Route::patch('/{rule}/deactivate', [WorkflowRuleController::class, 'deactivate'])
-            ->middleware('can:workflows.update')
-            ->name('deactivate');
+            Route::patch('/{rule}/deactivate', [WorkflowRuleController::class, 'deactivate'])
+                ->middleware('can:workflows.update')
+                ->name('deactivate');
 
-        Route::patch('/{rule}/reactivate', [WorkflowRuleController::class, 'reactivate'])
-            ->middleware('can
+            Route::patch('/{rule}/reactivate', [WorkflowRuleController::class, 'reactivate'])
+                ->middleware('can:workflows.update')
+                ->name('reactivate');
+        });
+
     // Workflow Rule Condition Management
     Route::prefix('/workflows/{workflow}/versions/{version}/rules/{rule}/conditions')
         ->name('workflows.versions.rules.conditions.')
@@ -307,8 +378,5 @@ Route::prefix('/workflows/{workflow}/versions/{version}/rules')
                 ->middleware('can:workflows.update')
                 ->name('reorder');
         });
-:workflows.update')
-            ->name('reactivate');
-    });
 });
 

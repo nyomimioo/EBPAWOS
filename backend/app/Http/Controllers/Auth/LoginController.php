@@ -38,7 +38,11 @@ class LoginController extends Controller
 
         $request->session()->regenerate();
 
-       return redirect()->intended(route('dashboard'));
+        $request->user()->forceFill([
+            'last_login_at' => now(),
+        ])->save();
+
+        return redirect()->intended(route('dashboard'));
     }
 
     /**
