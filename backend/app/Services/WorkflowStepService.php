@@ -44,6 +44,52 @@ class WorkflowStepService implements WorkflowStepServiceInterface
         });
     }
 
+    public function moveStep(
+        WorkflowVersion $version,
+        WorkflowStep $step,
+        string $direction,
+        User $actor,
+        string $ip
+    ): void {
+        if (! in_array($direction, ['up', 'down'], true)) {
+            throw ValidationException::withMessages([
+                'direction' => 'Choose whether to move the step up or down.',
+            ]);
+        }
+
+        DB::transaction(function () use ($version, $step, $direction, $actor, $ip) {
+            $version = $this->lockDraftVersion($version);
+            $step = WorkflowStep::query()
+                ->where('workflow_version_id', $version->id)
+                ->lockForUpdate()
+                ->findOrFail($step->id);
+
+            $neighborQuery = $version->steps()
+                ->where(
+                    'step_order',
+                    $direction === 'up' ? '<' : '>',
+                    $step->step_order
+                )
+                ->orderBy('step_order', $direction === 'up' ? 'desc' : 'asc');
+
+            $neighbor = $neighborQuery->lockForUpdate()->first();
+
+            if (! $neighbor) {
+                return;
+            }
+
+            $stepOrder = (int) $step->step_order;
+            $neighborOrder = (int) $neighbor->step_order;
+            $temporaryOrder = (int) $version->steps()->min('step_order') - 1;
+
+            $step->update(['step_order' => $temporaryOrder]);
+            $neighbor->update(['step_order' => $stepOrder]);
+            $step->update(['step_order' => $neighborOrder]);
+
+            $this->writeAuditLog($actor, 'WORKFLOW_STEP_REORDERED', $step, $ip);
+        });
+    }
+
     public function updateStep(
         WorkflowVersion $version,
         WorkflowStep $step,

@@ -13,6 +13,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class User extends Authenticatable
 {
+    public const SELECTED_ROLE_SESSION_KEY = 'selected_role_id';
+
     /** @use HasFactory<UserFactory> */
     use HasFactory;
 
@@ -114,11 +116,54 @@ class User extends Authenticatable
 
     public function hasPermission(string $permission): bool
     {
+        $selectedRoleId = $this->selectedRoleIdFromSession();
+
+        if ($selectedRoleId === null) {
+            return false;
+        }
+
         return $this->roles()
+            ->where('roles.id', $selectedRoleId)
+            ->where('roles.is_active', true)
             ->whereHas('permissions', function ($query) use ($permission) {
                 $query->where('permission_name', $permission);
             })
             ->exists();
+    }
+
+    public function selectedRoleName(): ?string
+    {
+        $selectedRoleId = $this->selectedRoleIdFromSession();
+
+        if ($selectedRoleId === null) {
+            return null;
+        }
+
+        return $this->roles()
+            ->where('roles.id', $selectedRoleId)
+            ->where('roles.is_active', true)
+            ->value('role_name');
+    }
+
+    public function hasSelectedRole(string $roleName): bool
+    {
+        return $this->selectedRoleName() === $roleName;
+    }
+
+    private function selectedRoleIdFromSession(): ?int
+    {
+        $request = request();
+
+        if (! $request->hasSession()) {
+            return null;
+        }
+
+        $roleId = filter_var(
+            $request->session()->get(self::SELECTED_ROLE_SESSION_KEY),
+            FILTER_VALIDATE_INT
+        );
+
+        return $roleId !== false && $roleId > 0 ? $roleId : null;
     }
 
     public function departmentManagerAssignments(): HasMany

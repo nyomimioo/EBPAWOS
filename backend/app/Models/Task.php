@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Task extends Model
 {
@@ -74,6 +75,11 @@ class Task extends Model
     public function statusHistories(): HasMany
     {
         return $this->hasMany(TaskStatusHistory::class);
+    }
+
+    public function approvalAction(): HasOne
+    {
+        return $this->hasOne(ApprovalAction::class);
     }
 
     public function assignmentHistories(): HasMany

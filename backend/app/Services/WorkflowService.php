@@ -90,6 +90,15 @@ class WorkflowService implements WorkflowServiceInterface
                 ]);
             }
 
+            if (
+                (int) $workflow->request_type_id !== (int) $requestType->id
+                && $workflow->versions()->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'A workflow with existing versions cannot be moved to another request type.',
+                ]);
+            }
+
             $workflow = $this->workflowRepository->update($workflow, [
                 'request_type_id' => $requestType->id,
                 'workflow_name' => trim($data['workflow_name']),

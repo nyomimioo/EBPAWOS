@@ -83,6 +83,16 @@
                         </a>
                         @endif
 
+                                                @if(auth()->user()->hasPermission('department-manager-assignments.view'))
+                                                <a href="{{ route('department-manager-assignments.index') }}"
+                                                    class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('department-manager-assignments.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                                                    <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm6 0a3 3 0 0 0 0-6m3 17v-2a4 4 0 0 0-3-3.87" />
+                                                    </svg>
+                                                    Manager Assignments
+                                                </a>
+                                                @endif
+
                         @if(auth()->user()->hasPermission('positions.view'))
                         <a href="{{ route('positions.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('positions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -216,6 +226,16 @@
                             Audit Logs
                         </a>
                         @endif
+
+                        @if(auth()->user()->hasPermission('system-settings.view'))
+                        <a href="{{ route('system-settings.edit') }}"
+                           class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('system-settings.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
+                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8-3.5a7.8 7.8 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a8 8 0 0 0-1.7-1L15.5 3h-4l-.3 3.1a8 8 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.5a7.8 7.8 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a8 8 0 0 0 1.7 1l.3 3.1h4l.3-3.1a8 8 0 0 0 1.7-1l2.4 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z" />
+                            </svg>
+                            System Settings
+                        </a>
+                        @endif
                     </div>
                 </details>
 
@@ -255,10 +275,17 @@
                             {{ auth()->user()->name }}
                         </p>
                         <p class="truncate text-[11px] text-blue-200">
-                            {{ auth()->user()->company_email }}
+                            {{ auth()->user()->selectedRoleName() ?? auth()->user()->company_email }}
                         </p>
                     </div>
                 </div>
+
+                @if(auth()->user()->roles()->where('roles.is_active', true)->count() > 1)
+                <a href="{{ route('role-context.show') }}"
+                    class="mb-2 block rounded-lg px-3 py-2 text-sm text-blue-100 transition hover:bg-white/10 hover:text-white">
+                    Switch role
+                </a>
+                @endif
 
                 <form method="POST" action="{{ route('logout') }}">
                     @csrf

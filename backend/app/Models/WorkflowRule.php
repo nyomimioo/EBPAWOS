@@ -15,6 +15,7 @@ class WorkflowRule extends Model
         'priority',
         'is_active',
         'created_by',
+        'target_workflow_version_id',
     ];
 
     protected function casts(): array

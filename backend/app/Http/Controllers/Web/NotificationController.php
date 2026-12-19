@@ -31,6 +31,10 @@ class NotificationController extends Controller
             ),
             'notificationTypes' => $this->notificationService->getNotificationTypes(),
             'filters' => $filters,
+            'unreadNotificationCount' => $this->notificationService
+                ->getUnreadNotificationCountForUser(
+                    (int) $request->user()->getAuthIdentifier()
+                ),
         ]);
     }
 

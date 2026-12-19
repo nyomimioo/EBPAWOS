@@ -42,6 +42,11 @@ class PermissionSeeder extends Seeder
                 'merge',
                 'reactivate',
             ],
+            'department-manager-assignments' => [
+                'view',
+                'create',
+                'revoke',
+            ],
             'positions' => [
                 'view',
                 'create',
@@ -102,6 +107,10 @@ class PermissionSeeder extends Seeder
             ],
             'audit-logs' => [
                 'view',
+            ],
+            'system-settings' => [
+                'view',
+                'update',
             ],
         ];
 

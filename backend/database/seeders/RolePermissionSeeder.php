@@ -29,6 +29,9 @@ class RolePermissionSeeder extends Seeder
                 'departments.deactivate',
                 'departments.merge',
                 'departments.reactivate',
+                'department-manager-assignments.view',
+                'department-manager-assignments.create',
+                'department-manager-assignments.revoke',
                 'positions.view',
                 'positions.create',
                 'positions.update',
@@ -51,6 +54,8 @@ class RolePermissionSeeder extends Seeder
                 'reports.view',
                 'reports.export',
                 'audit-logs.view',
+                'system-settings.view',
+                'system-settings.update',
             ],
 
             'Employee/Requester' => [

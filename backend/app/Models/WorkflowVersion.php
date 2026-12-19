@@ -14,6 +14,9 @@ class WorkflowVersion extends Model
         'status_id',
         'created_by',
         'activated_at',
+        'source_workflow_version_id',
+        'published_by',
+        'configuration_locked_at',
     ];
 
     protected function casts(): array
@@ -21,6 +24,7 @@ class WorkflowVersion extends Model
         return [
             'version_number' => 'integer',
             'activated_at' => 'datetime',
+            'configuration_locked_at' => 'datetime',
         ];
     }
 
@@ -37,6 +41,11 @@ class WorkflowVersion extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function sourceVersion(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'source_workflow_version_id');
     }
 
     public function ruleSetsUsingAsDefault(): HasMany
@@ -57,5 +66,10 @@ class WorkflowVersion extends Model
     public function instances(): HasMany
     {
         return $this->hasMany(WorkflowInstance::class);
+    }
+
+    public function approvalActions(): HasMany
+    {
+        return $this->hasMany(ApprovalAction::class);
     }
 }

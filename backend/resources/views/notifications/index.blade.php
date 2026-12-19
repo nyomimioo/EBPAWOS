@@ -120,6 +120,12 @@
                         <p class="mt-1 whitespace-pre-line break-words text-sm text-slate-600">
                             {{ $notification->message ?: '—' }}
                         </p>
+                        @if($notification->related_type === \App\Models\DepartmentManagerAssignment::class && $notification->related_id)
+                        <a href="{{ route('department-manager-assignments.notification', $notification->related_id) }}"
+                            class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
+                            View Department Manager Assignment
+                        </a>
+                        @endif
                     </div>
 
                     <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">

@@ -10,7 +10,6 @@ use App\Models\WorkflowRuleSet;
 use App\Models\WorkflowVersion;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
@@ -23,7 +22,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
     {
         $request->loadMissing('requestType');
 
-        if (!$request->requestType) {
+        if (! $request->requestType) {
             throw new RuntimeException(
                 'Cannot evaluate workflow rules because the request type is unavailable.'
             );
@@ -35,6 +34,16 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             ->with([
                 'rules' => function ($query) {
                     $query->where('is_active', true)
+                        ->whereHas('workflowVersion.status', function ($statusQuery) {
+                            $statusQuery
+                                ->where('value_code', 'PUBLISHED')
+                                ->whereHas('category', function ($categoryQuery) {
+                                    $categoryQuery->where(
+                                        'category_code',
+                                        'WORKFLOW_VERSION_STATUS'
+                                    );
+                                });
+                        })
                         ->orderBy('priority')
                         ->orderBy('id')
                         ->with([
@@ -50,7 +59,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             ])
             ->first();
 
-        if (!$ruleSet) {
+        if (! $ruleSet) {
             throw new RuntimeException(
                 'No active workflow rule set is configured for this request type.'
             );
@@ -83,7 +92,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         }
 
         foreach ($conditions as $condition) {
-            if (!$this->conditionMatches($condition, $request)) {
+            if (! $this->conditionMatches($condition, $request)) {
                 return false;
             }
         }
@@ -97,7 +106,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
     ): bool {
         $requestData = $request->request_data ?? [];
 
-        if (!is_array($requestData)) {
+        if (! is_array($requestData)) {
             return false;
         }
 
@@ -106,7 +115,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             $condition->field_key
         );
 
-        if (!$field || !array_key_exists($condition->field_key, $requestData)) {
+        if (! $field || ! array_key_exists($condition->field_key, $requestData)) {
             return false;
         }
 
@@ -121,7 +130,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         $expectedValue = $condition->condition_value;
         $expectedValueTo = $condition->condition_value_to;
 
-        if (!array_key_exists(
+        if (! array_key_exists(
             $operator,
             $this->fieldRegistry->getOperatorsForType($type)
         )) {
@@ -193,7 +202,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         ?string $expectedTo,
         bool $integer
     ): bool {
-        if (!is_numeric($actual) || !is_numeric($expected)) {
+        if (! is_numeric($actual) || ! is_numeric($expected)) {
             return false;
         }
 
@@ -214,7 +223,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             'LESS_THAN' => $actualNumber < $expectedNumber,
             'BETWEEN' => $expectedTo !== null
                 && is_numeric($expectedTo)
-                && (!$integer || filter_var($expectedTo, FILTER_VALIDATE_INT) !== false)
+                && (! $integer || filter_var($expectedTo, FILTER_VALIDATE_INT) !== false)
                 && $actualNumber >= $expectedNumber
                 && $actualNumber <= (float) $expectedTo,
             default => false,
@@ -230,7 +239,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         $actualDate = $this->parseDate($actual);
         $expectedDate = $this->parseDate($expected);
 
-        if (!$actualDate || !$expectedDate) {
+        if (! $actualDate || ! $expectedDate) {
             return false;
         }
 
@@ -254,7 +263,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         $actualTime = $this->parseTime($actual);
         $expectedTime = $this->parseTime($expected);
 
-        if (!$actualTime || !$expectedTime) {
+        if (! $actualTime || ! $expectedTime) {
             return false;
         }
 
@@ -289,7 +298,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         Request $request,
         string $source
     ): WorkflowVersion {
-        if (!$version) {
+        if (! $version) {
             throw new RuntimeException(
                 'No workflow version is configured for the '.$source.'.'
             );
@@ -302,7 +311,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         $belongsToRequestType = $version->workflow
             && (int) $version->workflow->request_type_id === (int) $request->request_type_id;
 
-        if (!$isPublished || !$belongsToRequestType) {
+        if (! $isPublished || ! $belongsToRequestType) {
             throw new RuntimeException(
                 'The selected workflow version must be Published and belong to the same request type.'
             );

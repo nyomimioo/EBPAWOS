@@ -46,7 +46,7 @@ class WorkflowVersionController extends Controller
         Workflow $workflow,
         WorkflowVersion $version
     ): RedirectResponse {
-        $this->authorize('workflows.update');
+        $this->authorize('workflow-versions.publish');
 
         abort_unless(
             $version->workflow_id === $workflow->id,

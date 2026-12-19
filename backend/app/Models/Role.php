@@ -11,7 +11,15 @@ class Role extends Model
     protected $fillable = [
         'role_name',
         'description',
+        'is_active',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_active' => 'boolean',
+        ];
+    }
 
     public function positions(): BelongsToMany
     {
@@ -37,5 +45,10 @@ class Role extends Model
     public function workflowSteps(): HasMany
     {
         return $this->hasMany(WorkflowStep::class, 'assigned_role_id');
+    }
+
+    public function approvalActions(): HasMany
+    {
+        return $this->hasMany(ApprovalAction::class, 'selected_role_id');
     }
 }

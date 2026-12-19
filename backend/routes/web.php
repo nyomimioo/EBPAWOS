@@ -5,12 +5,16 @@ use App\Http\Controllers\Web\AddressLocationController;
 use App\Http\Controllers\Web\AuditLogController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DepartmentController;
+use App\Http\Controllers\Web\DepartmentManagerAssignmentController;
 use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\PositionController;
 use App\Http\Controllers\Web\ProfileController;
 use App\Http\Controllers\Web\ReportsController;
+use App\Http\Controllers\Web\RequestController;
 use App\Http\Controllers\Web\RequestTypeController;
+use App\Http\Controllers\Web\RoleContextController;
 use App\Http\Controllers\Web\RolePermissionController;
+use App\Http\Controllers\Web\SystemSettingController;
 use App\Http\Controllers\Web\WorkflowController;
 use App\Http\Controllers\Web\WorkflowVersionController;
 use App\Http\Controllers\Web\WorkflowStepController;
@@ -30,11 +34,34 @@ Route::middleware('guest')->group(function () {
 });
 
 // Authenticated routes
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'selected.role'])->group(function () {
+
+    Route::get('/role-context', [RoleContextController::class, 'show'])
+        ->name('role-context.show');
+
+    Route::post('/role-context', [RoleContextController::class, 'store'])
+        ->name('role-context.store');
 
     Route::get('/notifications', [NotificationController::class, 'index'])
         ->middleware('can:notifications.view')
         ->name('notifications.index');
+
+    Route::get('/requests', [RequestController::class, 'index'])
+        ->middleware('can:requests.view')
+        ->name('requests.index');
+
+    Route::get('/requests/create', [RequestController::class, 'create'])
+        ->middleware('can:requests.submit')
+        ->name('requests.create');
+
+    Route::post('/requests', [RequestController::class, 'store'])
+        ->middleware('can:requests.submit')
+        ->name('requests.store');
+
+    Route::get('/requests/{employeeRequest}', [RequestController::class, 'show'])
+        ->whereNumber('employeeRequest')
+        ->middleware('can:requests.view')
+        ->name('requests.show');
 
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])
         ->middleware('can:notifications.mark-read')
@@ -49,6 +76,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/audit-logs', [AuditLogController::class, 'index'])
         ->middleware('can:audit-logs.view')
         ->name('audit-logs.index');
+
+    Route::get('/system-settings', [SystemSettingController::class, 'edit'])
+        ->middleware('can:system-settings.view')
+        ->name('system-settings.edit');
+
+    Route::put('/system-settings', [SystemSettingController::class, 'update'])
+        ->middleware('can:system-settings.update')
+        ->name('system-settings.update');
+
     // Reports
     Route::get('/reports', [ReportsController::class, 'index'])
         ->middleware('can:reports.view')
@@ -176,6 +212,34 @@ Route::middleware('auth')->group(function () {
             ->name('reactivate');
     });
 
+    // Department Manager Acting Assignments
+    Route::prefix('department-manager-assignments')
+        ->name('department-manager-assignments.')
+        ->group(function () {
+            Route::get('/', [DepartmentManagerAssignmentController::class, 'index'])
+                ->middleware('can:department-manager-assignments.view')
+                ->name('index');
+
+            Route::get('/create', [DepartmentManagerAssignmentController::class, 'create'])
+                ->middleware('can:department-manager-assignments.create')
+                ->name('create');
+
+            Route::post('/', [DepartmentManagerAssignmentController::class, 'store'])
+                ->middleware('can:department-manager-assignments.create')
+                ->name('store');
+
+            Route::get('/{assignment}/history', [DepartmentManagerAssignmentController::class, 'history'])
+                ->middleware('can:department-manager-assignments.view')
+                ->name('history');
+
+            Route::get('/{assignment}/notification', [DepartmentManagerAssignmentController::class, 'notification'])
+                ->name('notification');
+
+            Route::post('/{assignment}/revoke', [DepartmentManagerAssignmentController::class, 'revoke'])
+                ->middleware('can:department-manager-assignments.revoke')
+                ->name('revoke');
+        });
+
     // Request Type Management
     Route::prefix('request-types')->name('request-types.')->group(function () {
         Route::get('/', [RequestTypeController::class, 'index'])
@@ -268,7 +332,7 @@ Route::middleware('auth')->group(function () {
                 ->name('store');
 
             Route::post('/{version}/publish', [WorkflowVersionController::class, 'publish'])
-                ->middleware('can:workflows.update')
+                ->middleware('can:workflow-versions.publish')
                 ->name('publish');
         });
 
@@ -303,6 +367,10 @@ Route::middleware('auth')->group(function () {
             Route::put('/{step}', [WorkflowStepController::class, 'update'])
                 ->middleware('can:workflows.update')
                 ->name('update');
+
+            Route::patch('/{step}/move', [WorkflowStepController::class, 'move'])
+                ->middleware('can:workflows.update')
+                ->name('move');
 
             Route::delete('/{step}', [WorkflowStepController::class, 'destroy'])
                 ->middleware('can:workflows.update')

@@ -117,6 +117,8 @@ class LookupValueSeeder extends Seeder
                 ['REQUEST_COMPLETED', 'Request Completed'],
                 ['TASK_ASSIGNED', 'Task Assigned'],
                 ['TASK_STATUS_UPDATED', 'Task Status Updated'],
+                ['DEPARTMENT_MANAGER_ACTING_CREATED', 'Department Manager Acting Assignment Created'],
+                ['DEPARTMENT_MANAGER_ACTING_REVOKED', 'Department Manager Acting Assignment Revoked'],
             ],
             // 13. Gender
             'GENDER' => [

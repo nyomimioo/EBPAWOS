@@ -3,9 +3,9 @@
 namespace App\Http\Requests\Workflow;
 
 use App\Models\Department;
-use App\Models\LookupValue;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\WorkflowStepAssigneeEligibility;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -20,7 +20,7 @@ abstract class WorkflowStepRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'step_name' => ['required', 'string', 'max:255'],
             'assignee_type' => ['required', Rule::in(['ROLE', 'USER'])],
 
@@ -29,7 +29,7 @@ abstract class WorkflowStepRequest extends FormRequest
                 'required_if:assignee_type,ROLE',
                 'prohibited_if:assignee_type,USER',
                 'integer',
-                Rule::exists('roles', 'id'),
+                Rule::exists('roles', 'id')->where('is_active', true),
             ],
 
             'assigned_user_id' => [
@@ -40,20 +40,12 @@ abstract class WorkflowStepRequest extends FormRequest
                 Rule::exists('users', 'id'),
             ],
 
-            'preview_department_id' => [
-                'nullable',
-                'required_if:assignee_type,ROLE',
-                'prohibited_if:assignee_type,USER',
-                'integer',
-                Rule::exists('departments', 'id'),
-            ],
-
             'filter_role_id' => [
                 'nullable',
                 'required_if:assignee_type,USER',
                 'prohibited_if:assignee_type,ROLE',
                 'integer',
-                Rule::exists('roles', 'id'),
+                Rule::exists('roles', 'id')->where('is_active', true),
             ],
 
             'filter_department_id' => [
@@ -61,9 +53,30 @@ abstract class WorkflowStepRequest extends FormRequest
                 'required_if:assignee_type,USER',
                 'prohibited_if:assignee_type,ROLE',
                 'integer',
-                Rule::exists('departments', 'id'),
+                Rule::exists('departments', 'id')->where('is_active', true),
             ],
         ];
+
+        $assignedRole = $this->input('assignee_type') === 'ROLE'
+            ? Role::query()->find($this->input('assigned_role_id'))
+            : null;
+
+        $rules['preview_department_id'] = $assignedRole?->role_name === 'Department Manager'
+            ? [
+                'nullable',
+                'prohibited_if:assignee_type,USER',
+                'integer',
+                Rule::exists('departments', 'id')->where('is_active', true),
+            ]
+            : [
+                'nullable',
+                'required_if:assignee_type,ROLE',
+                'prohibited_if:assignee_type,USER',
+                'integer',
+                Rule::exists('departments', 'id')->where('is_active', true),
+            ];
+
+        return $rules;
     }
 
     public function after(): array
@@ -75,12 +88,18 @@ abstract class WorkflowStepRequest extends FormRequest
                 }
 
                 if ($this->input('assignee_type') === 'ROLE') {
+                    $role = Role::query()->find($this->input('assigned_role_id'));
+
+                    if ($role?->role_name === 'Department Manager') {
+                        return;
+                    }
+
                     $exists = $this->eligibleUsersQuery(
                         (int) $this->input('assigned_role_id'),
                         (int) $this->input('preview_department_id')
                     )->exists();
 
-                    if (!$exists) {
+                    if (! $exists) {
                         $validator->errors()->add(
                             'preview_department_id',
                             'No eligible employee is available for this role in the selected department.'
@@ -98,7 +117,7 @@ abstract class WorkflowStepRequest extends FormRequest
                         ->whereKey($this->input('assigned_user_id'))
                         ->exists();
 
-                    if (!$exists) {
+                    if (! $exists) {
                         $validator->errors()->add(
                             'assigned_user_id',
                             'The selected employee is not eligible for the selected role and department.'
@@ -113,53 +132,19 @@ abstract class WorkflowStepRequest extends FormRequest
         int $roleId,
         int $departmentId
     ): Builder {
-        $role = Role::query()->find($roleId);
-
-        if (!$role || !Department::query()
-            ->whereKey($departmentId)
+        $role = Role::query()
             ->where('is_active', true)
-            ->exists()) {
+            ->find($roleId);
+        $department = Department::query()
+            ->where('is_active', true)
+            ->whereKey($departmentId)
+            ->first();
+
+        if (! $role || ! $department) {
             return User::query()->whereRaw('1 = 0');
         }
 
-        $query = User::query()
-            ->whereHas('roles', function (Builder $roleQuery) use ($roleId) {
-                $roleQuery->where('roles.id', $roleId);
-            });
-
-        if ($role->role_name === 'Department Manager') {
-            $activeStatusId = LookupValue::query()
-                ->where('value_code', 'ACTIVE')
-                ->whereHas('category', function (Builder $categoryQuery) {
-                    $categoryQuery->where(
-                        'category_code',
-                        'MANAGER_ASSIGNMENT_STATUS'
-                    );
-                })
-                ->value('id');
-
-            if (!$activeStatusId) {
-                return $query->whereRaw('1 = 0');
-            }
-
-            return $query->whereHas(
-                'departmentManagerAssignments',
-                function (Builder $assignmentQuery) use (
-                    $departmentId,
-                    $activeStatusId
-                ) {
-                    $assignmentQuery
-                        ->where('department_id', $departmentId)
-                        ->where('status_id', $activeStatusId)
-                        ->whereIn('assignment_type', ['PRIMARY', 'ACTING']);
-                }
-            );
-        }
-
-        return $query
-            ->where('department_id', $departmentId)
-            ->whereHas('department', function (Builder $departmentQuery) {
-                $departmentQuery->where('is_active', true);
-            });
+        return app(WorkflowStepAssigneeEligibility::class)
+            ->eligibleUsersQuery($role, $department);
     }
 }

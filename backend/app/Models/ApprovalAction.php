@@ -17,6 +17,9 @@ class ApprovalAction extends Model
         'action_id',
         'comments',
         'acted_at',
+        'task_id',
+        'selected_role_id',
+        'department_manager_assignment_id',
     ];
 
     protected function casts(): array
@@ -41,13 +44,36 @@ class ApprovalAction extends Model
         return $this->belongsTo(WorkflowStep::class);
     }
 
-    public function actor(): BelongsTo
+    public function task(): BelongsTo
+    {
+        return $this->belongsTo(Task::class);
+    }
+
+    public function actedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'acted_by');
+    }
+
+    public function actor(): BelongsTo
+    {
+        return $this->actedBy();
     }
 
     public function action(): BelongsTo
     {
         return $this->belongsTo(LookupValue::class, 'action_id');
+    }
+
+    public function selectedRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'selected_role_id');
+    }
+
+    public function departmentManagerAssignment(): BelongsTo
+    {
+        return $this->belongsTo(
+            DepartmentManagerAssignment::class,
+            'department_manager_assignment_id'
+        );
     }
 }

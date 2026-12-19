@@ -31,7 +31,7 @@
 </div>
 
 {{-- ROLE ASSIGNMENT --}}
-<div id="role-field" class="hidden space-y-5">
+<div id="role-field" hidden class="space-y-5">
     <div>
         <label for="assigned_role_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
             Assigned Role <span class="text-red-500">*</span>
@@ -40,7 +40,7 @@
             class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
             <option value="">Select role</option>
             @foreach($roles as $role)
-                <option value="{{ $role->id }}"
+                <option value="{{ $role->id }}" data-role-name="{{ $role->role_name }}"
                     @selected((string) old('assigned_role_id', $step?->assigned_role_id ?? '') === (string) $role->id)>
                     {{ $role->role_name }}
                 </option>
@@ -51,7 +51,11 @@
         @enderror
     </div>
 
-    <div>
+    <p id="requester-department-message" hidden class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
+        The system automatically assigns this step to the requester's department manager. An active Primary Manager is preferred; an eligible Acting Manager is used as fallback. Backup Managers are excluded.
+    </p>
+
+    <div id="role-preview-department-field">
         <label for="preview_department_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
             Preview Department <span class="text-red-500">*</span>
         </label>
@@ -67,7 +71,7 @@
         </p>
     </div>
 
-    <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+    <div id="role-preview-card" class="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <h3 class="text-sm font-semibold text-[#142D4E]">Eligible Employee Preview</h3>
         <p class="mt-1 text-xs text-slate-500">
             These employees are displayed for reference only. The actual assignee will be resolved when a request starts.
@@ -79,7 +83,7 @@
 </div>
 
 {{-- SPECIFIC USER ASSIGNMENT --}}
-<div id="user-field" class="hidden space-y-5">
+<div id="user-field" hidden class="space-y-5">
     <div>
         <label for="filter_role_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
             Employee Role <span class="text-red-500">*</span>
@@ -89,7 +93,7 @@
             <option value="">Select role</option>
             @foreach($roles as $role)
                 <option value="{{ $role->id }}"
-                    @selected((string) old('filter_role_id', $step?->assignedUser?->roles?->first()?->id ?? '') === (string) $role->id)>
+                    @selected((string) old('filter_role_id', $step?->eligibility_role_id ?? '') === (string) $role->id)>
                     {{ $role->role_name }}
                 </option>
             @endforeach
@@ -140,7 +144,7 @@
     </button>
 </div>
 
-<script id="workflow-step-script" data-departments-url="{{ route('workflows.versions.steps.assignee-departments', ['workflow' => $workflow->id, 'version' => $version->id]) }}" data-employees-url="{{ route('workflows.versions.steps.assignee-employees', ['workflow' => $workflow->id, 'version' => $version->id]) }}" data-old-preview-department="{{ old('preview_department_id', '') }}" data-old-filter-department="{{ old('filter_department_id', '') }}" data-old-assigned-user="{{ old('assigned_user_id', $step?->assigned_user_id ?? '') }}">
+<script id="workflow-step-script" data-departments-url="{{ route('workflows.versions.steps.assignee-departments', ['workflow' => $workflow->id, 'version' => $version->id]) }}" data-employees-url="{{ route('workflows.versions.steps.assignee-employees', ['workflow' => $workflow->id, 'version' => $version->id]) }}" data-old-preview-department="{{ old('preview_department_id', '') }}" data-old-filter-department="{{ old('filter_department_id', $step?->eligibility_department_id ?? '') }}" data-old-assigned-user="{{ old('assigned_user_id', $step?->assigned_user_id ?? '') }}">
     (() => {
         const typeSelect = document.getElementById('assignee_type');
 
@@ -149,6 +153,9 @@
 
         const assignedRoleSelect = document.getElementById('assigned_role_id');
         const previewDepartmentSelect = document.getElementById('preview_department_id');
+        const previewDepartmentField = document.getElementById('role-preview-department-field');
+        const previewCard = document.getElementById('role-preview-card');
+        const requesterDepartmentMessage = document.getElementById('requester-department-message');
         const rolePreview = document.getElementById('role-employee-preview');
 
         const filterRoleSelect = document.getElementById('filter_role_id');
@@ -344,8 +351,8 @@
             const isRole = type === 'ROLE';
             const isUser = type === 'USER';
 
-            roleField.classList.toggle('hidden', !isRole);
-            userField.classList.toggle('hidden', !isUser);
+            roleField.hidden = !isRole;
+            userField.hidden = !isUser;
 
             assignedRoleSelect.disabled = !isRole;
             previewDepartmentSelect.disabled = !isRole || !assignedRoleSelect.value;
@@ -355,10 +362,37 @@
             assignedUserSelect.disabled = !isUser || !filterDepartmentSelect.value;
         }
 
-        typeSelect.addEventListener('change', updateAssigneeFields);
+        function updateDepartmentManagerRoleUi() {
+            const selectedOption = assignedRoleSelect.options[assignedRoleSelect.selectedIndex];
+            const isDepartmentManager = typeSelect.value === 'ROLE'
+                && selectedOption
+                && selectedOption.dataset.roleName === 'Department Manager';
+
+            previewDepartmentField.hidden = isDepartmentManager;
+            previewCard.hidden = isDepartmentManager;
+            requesterDepartmentMessage.hidden = !isDepartmentManager;
+            previewDepartmentSelect.disabled = isDepartmentManager || !assignedRoleSelect.value;
+
+            if (isDepartmentManager) {
+                previewDepartmentSelect.value = '';
+                return;
+            }
+
+            if (typeSelect.value === 'ROLE' && assignedRoleSelect.value) {
+                previewDepartmentSelect.disabled = false;
+            }
+        }
+
+        typeSelect.addEventListener('change', function () {
+            updateAssigneeFields();
+            updateDepartmentManagerRoleUi();
+        });
 
         assignedRoleSelect.addEventListener('change', function () {
-            loadRoleDepartments(this.value);
+            updateDepartmentManagerRoleUi();
+            if (!previewDepartmentField.hidden) {
+                loadRoleDepartments(this.value);
+            }
         });
 
         previewDepartmentSelect.addEventListener('change', function () {
@@ -377,12 +411,16 @@
         });
 
         updateAssigneeFields();
+        updateDepartmentManagerRoleUi();
 
         if (typeSelect.value === 'ROLE' && assignedRoleSelect.value) {
-            loadRoleDepartments(
-                assignedRoleSelect.value,
-                oldPreviewDepartment
-            );
+            updateDepartmentManagerRoleUi();
+            if (!previewDepartmentField.hidden) {
+                loadRoleDepartments(
+                    assignedRoleSelect.value,
+                    oldPreviewDepartment
+                );
+            }
         }
 
         if (typeSelect.value === 'USER' && filterRoleSelect.value) {

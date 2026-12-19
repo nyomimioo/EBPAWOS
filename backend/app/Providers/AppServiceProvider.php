@@ -8,6 +8,8 @@ use App\Contracts\AuditLogServiceInterface;
 use App\Contracts\DashboardRepositoryInterface;
 use App\Contracts\DepartmentRepositoryInterface;
 use App\Contracts\DepartmentServiceInterface;
+use App\Contracts\DepartmentManagerAssignmentRepositoryInterface;
+use App\Contracts\DepartmentManagerAssignmentServiceInterface;
 use App\Contracts\PositionRepositoryInterface;
 use App\Contracts\PositionServiceInterface;
 use App\Contracts\ProfileRepositoryInterface;
@@ -16,6 +18,7 @@ use App\Contracts\ReportsServiceInterface;
 use App\Contracts\ReportsExportServiceInterface;
 use App\Contracts\RequestTypeRepositoryInterface;
 use App\Contracts\RequestTypeServiceInterface;
+use App\Contracts\RequestSubmissionRepositoryInterface;
 use App\Contracts\RolePermissionRepositoryInterface;
 use App\Contracts\WorkflowRepositoryInterface;
 use App\Contracts\WorkflowServiceInterface;
@@ -37,10 +40,12 @@ use App\Repositories\AddressLocationRepository;
 use App\Repositories\AuditLogRepository;
 use App\Repositories\DashboardRepository;
 use App\Repositories\DepartmentRepository;
+use App\Repositories\DepartmentManagerAssignmentRepository;
 use App\Repositories\PositionRepository;
 use App\Repositories\ProfileRepository;
 use App\Repositories\ReportsRepository;
 use App\Repositories\RequestTypeRepository;
+use App\Repositories\RequestSubmissionRepository;
 use App\Repositories\RolePermissionRepository;
 use App\Repositories\WorkflowRepository;
 use App\Repositories\WorkflowVersionRepository;
@@ -52,6 +57,7 @@ use App\Repositories\UserRepository;
 
 use App\Services\AuditLogService;
 use App\Services\DepartmentService;
+use App\Services\DepartmentManagerAssignmentService;
 use App\Services\PositionService;
 use App\Services\RequestTypeService;
 use App\Services\ReportsService;
@@ -106,6 +112,14 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(DepartmentRepositoryInterface::class, DepartmentRepository::class);
         $this->app->bind(DepartmentServiceInterface::class, DepartmentService::class);
+        $this->app->bind(
+            DepartmentManagerAssignmentRepositoryInterface::class,
+            DepartmentManagerAssignmentRepository::class
+        );
+        $this->app->bind(
+            DepartmentManagerAssignmentServiceInterface::class,
+            DepartmentManagerAssignmentService::class
+        );
 
         $this->app->bind(PositionRepositoryInterface::class, PositionRepository::class);
         $this->app->bind(PositionServiceInterface::class, PositionService::class);
@@ -115,6 +129,10 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->bind(RequestTypeRepositoryInterface::class, RequestTypeRepository::class);
         $this->app->bind(RequestTypeServiceInterface::class, RequestTypeService::class);
+        $this->app->bind(
+            RequestSubmissionRepositoryInterface::class,
+            RequestSubmissionRepository::class
+        );
     }
 
     public function boot(): void
@@ -124,7 +142,7 @@ class AppServiceProvider extends ServiceProvider
                 return null;
             }
 
-            return $user->hasPermission($ability) ? true : null;
+            return $user->hasPermission($ability);
         });
 
         View::composer('layouts.app', function ($view) {

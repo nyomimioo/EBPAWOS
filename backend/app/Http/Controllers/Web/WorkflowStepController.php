@@ -6,23 +6,26 @@ use App\Contracts\WorkflowStepServiceInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Workflow\StoreWorkflowStepRequest;
 use App\Http\Requests\Workflow\UpdateWorkflowStepRequest;
+use App\Http\Requests\Workflow\WorkflowStepRequest;
 use App\Models\Department;
 use App\Models\LookupValue;
 use App\Models\Role;
-use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowVersion;
+use App\Services\WorkflowStepAssigneeEligibility;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class WorkflowStepController extends Controller
 {
     public function __construct(
-        private WorkflowStepServiceInterface $stepService
+        private WorkflowStepServiceInterface $stepService,
+        private WorkflowStepAssigneeEligibility $assigneeEligibility
     ) {}
 
     public function index(Workflow $workflow, WorkflowVersion $version): View
@@ -47,6 +50,7 @@ class WorkflowStepController extends Controller
             'workflow' => $workflow,
             'version' => $version,
             'roles' => Role::query()
+                ->where('is_active', true)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
         ]);
@@ -61,12 +65,7 @@ class WorkflowStepController extends Controller
 
         $this->stepService->createStep(
             $version,
-            $request->safe()->only([
-                'step_name',
-                'assignee_type',
-                'assigned_role_id',
-                'assigned_user_id',
-            ]),
+            $this->stepData($request),
             $request->user(),
             $request->ip()
         );
@@ -85,13 +84,19 @@ class WorkflowStepController extends Controller
         $this->ensureStepBelongsToVersion($version, $step);
         $this->ensureDraft($version);
 
-        $step->load('assignedUser.department', 'assignedUser.roles');
+        $step->load([
+            'assignedUser.department',
+            'assignedUser.roles',
+            'eligibilityRole',
+            'eligibilityDepartment',
+        ]);
 
         return view('workflow-steps.edit', [
             'workflow' => $workflow,
             'version' => $version,
             'step' => $step,
             'roles' => Role::query()
+                ->where('is_active', true)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
         ]);
@@ -109,18 +114,39 @@ class WorkflowStepController extends Controller
         $this->stepService->updateStep(
             $version,
             $step,
-            $request->safe()->only([
-                'step_name',
-                'assignee_type',
-                'assigned_role_id',
-                'assigned_user_id',
-            ]),
+            $this->stepData($request),
             $request->user(),
             $request->ip()
         );
 
         return $this->redirectToSteps($workflow, $version)
             ->with('success', 'Workflow step updated successfully.');
+    }
+
+    public function move(
+        Request $request,
+        Workflow $workflow,
+        WorkflowVersion $version,
+        WorkflowStep $step
+    ): RedirectResponse {
+        $this->authorize('workflows.update');
+        $this->ensureVersionBelongsToWorkflow($workflow, $version);
+        $this->ensureStepBelongsToVersion($version, $step);
+
+        $validated = $request->validate([
+            'direction' => ['required', 'in:up,down'],
+        ]);
+
+        $this->stepService->moveStep(
+            $version,
+            $step,
+            $validated['direction'],
+            $request->user(),
+            $request->ip()
+        );
+
+        return $this->redirectToSteps($workflow, $version)
+            ->with('success', 'Workflow step order updated.');
     }
 
     public function destroy(
@@ -149,10 +175,16 @@ class WorkflowStepController extends Controller
         $this->authorize('workflows.update');
 
         $validated = $request->validate([
-            'role_id' => ['required', 'integer', 'exists:roles,id'],
+            'role_id' => [
+                'required',
+                'integer',
+                Rule::exists('roles', 'id')->where('is_active', true),
+            ],
         ]);
 
-        $role = Role::query()->findOrFail($validated['role_id']);
+        $role = Role::query()
+            ->where('is_active', true)
+            ->findOrFail($validated['role_id']);
 
         $departments = Department::query()
             ->where('is_active', true);
@@ -160,7 +192,7 @@ class WorkflowStepController extends Controller
         if ($role->role_name === 'Department Manager') {
             $activeStatusId = $this->activeManagerStatusId();
 
-            if (!$activeStatusId) {
+            if (! $activeStatusId) {
                 return response()->json([]);
             }
 
@@ -176,9 +208,14 @@ class WorkflowStepController extends Controller
                         ->whereHas(
                             'user.roles',
                             function (Builder $roleQuery) use ($role) {
-                                $roleQuery->where('roles.id', $role->id);
+                                $roleQuery
+                                    ->where('roles.id', $role->id)
+                                    ->where('roles.is_active', true);
                             }
-                        );
+                        )
+                        ->whereHas('user.accountStatus', function (Builder $statusQuery): void {
+                            $this->activeAccountStatus($statusQuery);
+                        });
                 }
             );
         } else {
@@ -203,54 +240,26 @@ class WorkflowStepController extends Controller
         $this->authorize('workflows.update');
 
         $validated = $request->validate([
-            'role_id' => ['required', 'integer', 'exists:roles,id'],
+            'role_id' => [
+                'required',
+                'integer',
+                Rule::exists('roles', 'id')->where('is_active', true),
+            ],
             'department_id' => [
                 'required',
                 'integer',
-                'exists:departments,id',
+                Rule::exists('departments', 'id')->where('is_active', true),
             ],
         ]);
 
-        $role = Role::query()->findOrFail($validated['role_id']);
-
-        $employees = User::query();
-
-        if ($role->role_name === 'Department Manager') {
-            $activeStatusId = $this->activeManagerStatusId();
-
-            if (!$activeStatusId) {
-                return response()->json([]);
-            }
-
-            $employees
-                ->whereHas('roles', function (Builder $roleQuery) use ($role) {
-                    $roleQuery->where('roles.id', $role->id);
-                })
-                ->whereHas(
-                    'departmentManagerAssignments',
-                    function (Builder $assignmentQuery) use (
-                        $validated,
-                        $activeStatusId
-                    ) {
-                        $assignmentQuery
-                            ->where(
-                                'department_id',
-                                $validated['department_id']
-                            )
-                            ->where('status_id', $activeStatusId)
-                            ->whereIn('assignment_type', ['PRIMARY', 'ACTING']);
-                    }
-                );
-        } else {
-            $employees
-                ->where('department_id', $validated['department_id'])
-                ->whereHas('department', function (Builder $query) {
-                    $query->where('is_active', true);
-                })
-                ->whereHas('roles', function (Builder $roleQuery) use ($role) {
-                    $roleQuery->where('roles.id', $role->id);
-                });
-        }
+        $role = Role::query()
+            ->where('is_active', true)
+            ->findOrFail($validated['role_id']);
+        $department = Department::query()
+            ->where('is_active', true)
+            ->findOrFail($validated['department_id']);
+        $employees = $this->assigneeEligibility
+            ->eligibleUsersQuery($role, $department);
 
         return response()->json(
             $employees
@@ -268,22 +277,65 @@ class WorkflowStepController extends Controller
         Builder $query,
         Role $role
     ): void {
-        $query->whereHas('roles', function (Builder $roleQuery) use ($role) {
-            $roleQuery->where('roles.id', $role->id);
-        });
+        $query
+            ->whereHas('roles', function (Builder $roleQuery) use ($role): void {
+                $roleQuery
+                    ->where('roles.id', $role->id)
+                    ->where('roles.is_active', true);
+            })
+            ->whereHas('accountStatus', function (Builder $statusQuery): void {
+                $this->activeAccountStatus($statusQuery);
+            });
     }
 
     private function activeManagerStatusId(): ?int
     {
         return LookupValue::query()
             ->where('value_code', 'ACTIVE')
+            ->where('is_active', true)
             ->whereHas('category', function (Builder $query) {
                 $query->where(
                     'category_code',
                     'MANAGER_ASSIGNMENT_STATUS'
-                );
+                )->where('is_active', true);
             })
             ->value('id');
+    }
+
+    private function activeAccountStatus(Builder $query): void
+    {
+        $query
+            ->where('value_code', 'ACTIVE')
+            ->where('is_active', true)
+            ->whereHas('category', function (Builder $categoryQuery): void {
+                $categoryQuery
+                    ->where('category_code', 'ACCOUNT_STATUS')
+                    ->where('is_active', true);
+            });
+    }
+
+    private function stepData(WorkflowStepRequest $request): array
+    {
+        $data = $request->safe()->only([
+            'step_name',
+            'assignee_type',
+            'assigned_role_id',
+            'assigned_user_id',
+            'filter_role_id',
+            'filter_department_id',
+        ]);
+
+        if ($data['assignee_type'] === 'USER') {
+            $data['eligibility_role_id'] = (int) $data['filter_role_id'];
+            $data['eligibility_department_id'] = (int) $data['filter_department_id'];
+        } else {
+            $data['eligibility_role_id'] = null;
+            $data['eligibility_department_id'] = null;
+        }
+
+        unset($data['filter_role_id'], $data['filter_department_id']);
+
+        return $data;
     }
 
     private function ensureVersionBelongsToWorkflow(
@@ -315,4 +367,3 @@ class WorkflowStepController extends Controller
         ]);
     }
 }
-

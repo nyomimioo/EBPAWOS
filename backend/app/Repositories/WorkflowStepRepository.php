@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Contracts\WorkflowStepRepositoryInterface;
 use App\Models\WorkflowStep;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 
 class WorkflowStepRepository extends BaseRepository implements WorkflowStepRepositoryInterface
 {
@@ -15,8 +16,17 @@ class WorkflowStepRepository extends BaseRepository implements WorkflowStepRepos
 
     public function getByVersion(int $versionId): Collection
     {
+        $relations = ['assignedRole', 'assignedUser'];
+
+        if (
+            Schema::hasColumn('workflow_steps', 'eligibility_role_id')
+            && Schema::hasColumn('workflow_steps', 'eligibility_department_id')
+        ) {
+            $relations = [...$relations, 'eligibilityRole', 'eligibilityDepartment'];
+        }
+
         return $this->model->newQuery()
-            ->with(['assignedRole', 'assignedUser'])
+            ->with($relations)
             ->where('workflow_version_id', $versionId)
             ->orderBy('step_order')
             ->get();

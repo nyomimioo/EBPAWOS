@@ -139,31 +139,35 @@
                                 @endcan
                                 @endif
 
-                                @can('workflows.update')
-                                @if($rule->is_active)
-                                <form method="POST"
-                                    action="{{ route('workflows.versions.rules.deactivate', [$workflow, $version, $rule]) }}"
-                                    onsubmit="return confirm('Deactivate this workflow rule? The rule will be retained for audit history.');">
-                                    @csrf
-                                    @method('PATCH')
-                                    <button type="submit"
-                                        class="rounded-lg border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-50">
-                                        Deactivate
-                                    </button>
-                                </form>
+                                @if($version->status?->value_code === 'DRAFT')
+                                    @can('workflows.update')
+                                    @if($rule->is_active)
+                                    <form method="POST"
+                                        action="{{ route('workflows.versions.rules.deactivate', [$workflow, $version, $rule]) }}"
+                                        onsubmit="return confirm('Deactivate this workflow rule? The rule will be retained for audit history.');">
+                                        @csrf
+                                        @method('PATCH')
+                                        <button type="submit"
+                                            class="rounded-lg border border-amber-200 px-3 py-2 text-xs font-semibold text-amber-700 transition hover:bg-amber-50">
+                                            Deactivate
+                                        </button>
+                                    </form>
+                                    @else
+                                    <form method="POST"
+                                        action="{{ route('workflows.versions.rules.reactivate', [$workflow, $version, $rule]) }}"
+                                        onsubmit="return confirm('Reactivate this workflow rule?');">
+                                        @csrf
+                                        @method('PATCH')
+                                        <button type="submit"
+                                            class="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-50">
+                                            Reactivate
+                                        </button>
+                                    </form>
+                                    @endif
+                                    @endcan
                                 @else
-                                <form method="POST"
-                                    action="{{ route('workflows.versions.rules.reactivate', [$workflow, $version, $rule]) }}"
-                                    onsubmit="return confirm('Reactivate this workflow rule?');">
-                                    @csrf
-                                    @method('PATCH')
-                                    <button type="submit"
-                                        class="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-50">
-                                        Reactivate
-                                    </button>
-                                </form>
+                                    <span class="text-xs text-slate-400">Read only</span>
                                 @endif
-                                @endcan
                             </div>
                         </td>
                     </tr>

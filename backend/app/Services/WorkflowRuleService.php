@@ -11,6 +11,7 @@ use App\Models\WorkflowRuleSet;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class WorkflowRuleService implements WorkflowRuleServiceInterface
@@ -44,6 +45,7 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
             );
 
             $this->ensurePriorityIsAvailable(
+                (int) $version->id,
                 (int) $ruleSet->id,
                 (int) $data['priority']
             );
@@ -84,6 +86,7 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
                 ->findOrFail($rule->id);
 
             $this->ensurePriorityIsAvailable(
+                (int) $version->id,
                 (int) $rule->workflow_rule_set_id,
                 (int) $data['priority'],
                 (int) $rule->id
@@ -149,6 +152,7 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
             $actor,
             $ip
         ) {
+            $version = $this->lockDraftVersion($version);
             $rule = WorkflowRule::query()
                 ->where('workflow_version_id', $version->id)
                 ->lockForUpdate()
@@ -187,12 +191,13 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
     }
 
     private function ensurePriorityIsAvailable(
+        int $versionId,
         int $ruleSetId,
         int $priority,
         ?int $exceptRuleId = null
     ): void {
         $query = WorkflowRule::query()
-            ->where('workflow_rule_set_id', $ruleSetId)
+            ->where('workflow_version_id', $versionId)
             ->where('priority', $priority);
 
         if ($exceptRuleId !== null) {
@@ -201,7 +206,24 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
 
         if ($query->exists()) {
             throw ValidationException::withMessages([
-                'priority' => 'This priority is already used by another rule in this rule set.',
+                'priority' => 'This priority is already used by another rule in this workflow version.',
+            ]);
+        }
+
+        if (
+            Schema::hasIndex(
+                'workflow_rules',
+                'workflow_rules_rule_set_priority_unique',
+                'unique'
+            )
+            && WorkflowRule::query()
+                ->where('workflow_rule_set_id', $ruleSetId)
+                ->where('priority', $priority)
+                ->where('workflow_version_id', '!=', $versionId)
+                ->exists()
+        ) {
+            throw ValidationException::withMessages([
+                'priority' => 'This priority is already used by another version until version-scoped priorities are enabled.',
             ]);
         }
     }

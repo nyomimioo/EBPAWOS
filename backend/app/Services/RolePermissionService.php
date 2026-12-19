@@ -32,9 +32,7 @@ class RolePermissionService
         User $actor,
         ?string $ipAddress = null
     ): void {
-        if (! $actor->roles()
-            ->where('role_name', 'System Administrator')
-            ->exists()) {
+        if (! $actor->hasSelectedRole('System Administrator')) {
             abort(403, 'Only the System Administrator can manage role permissions.');
         }
 

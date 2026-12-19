@@ -138,7 +138,7 @@
         @endcan
 
         @if($status === 'DRAFT')
-            @can('workflows.update')
+            @can('workflow-versions.publish')
             <form method="POST"
                 action="{{ route('workflows.versions.publish', [$workflow, $version]) }}"
                 onsubmit="return confirm('Publish this workflow version? Published versions cannot be edited.');">
