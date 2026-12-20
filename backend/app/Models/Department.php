@@ -41,6 +41,11 @@ class Department extends Model
         return $this->hasMany(DepartmentManagerAssignment::class);
     }
 
+    public function officerResponsibilities(): HasMany
+    {
+        return $this->hasMany(OfficerResponsibility::class);
+    }
+
     public function activePrimaryManagerAssignment(): HasOne
     {
         return $this->hasOne(

@@ -99,6 +99,13 @@
 
                         <td class="whitespace-nowrap px-5 py-4 text-right">
                             <div class="flex items-center justify-end gap-2">
+                                @can('request-types.update')
+                                <a href="{{ route('request-types.form-schemas.index', $requestType) }}"
+                                    class="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                                    Form Schema
+                                </a>
+                                @endcan
+
                                 @if($requestType->is_active)
                                 @can('request-types.update')
                                 <a href="{{ route('request-types.edit', $requestType) }}"

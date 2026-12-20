@@ -93,6 +93,16 @@
                                                 </a>
                                                 @endif
 
+                                                @if(auth()->user()->hasPermission('officer-acting-assignments.view'))
+                                                <a href="{{ route('officer-acting-assignments.index') }}"
+                                                    class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('officer-acting-assignments.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                                                    <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm6 0a3 3 0 0 0 0-6m3 17v-2a4 4 0 0 0-3-3.87" />
+                                                    </svg>
+                                                    Officer Assignments
+                                                </a>
+                                                @endif
+
                         @if(auth()->user()->hasPermission('positions.view'))
                         <a href="{{ route('positions.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('positions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -131,7 +141,7 @@
                 </details>
 
                 {{-- Workflow --}}
-                <details class="group" @if(request()->routeIs('request-types.*', 'workflows.*', 'requests.*')) open @endif>
+                <details class="group" @if(request()->routeIs('request-types.*', 'workflows.*', 'requests.*', 'tasks.*')) open @endif>
                     <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
                         <span>Workflow</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -161,21 +171,23 @@
                         @endif
 
                         @if(auth()->user()->hasPermission('requests.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
+                        <a href="{{ route('requests.index') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('requests.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M7 3h7l5 5v13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm7 0v5h5M9 13h6m-6 4h6" />
                             </svg>
                             Request Management
-                        </div>
+                        </a>
                         @endif
 
                         @if(auth()->user()->hasPermission('approvals.view'))
-                        <div class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90">
+                        <a href="{{ route('tasks.index') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('tasks.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6" />
                             </svg>
                             Approval Tasks
-                        </div>
+                        </a>
                         @endif
                     </div>
                 </details>

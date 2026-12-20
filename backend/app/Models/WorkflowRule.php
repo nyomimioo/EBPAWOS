@@ -16,6 +16,7 @@ class WorkflowRule extends Model
         'is_active',
         'created_by',
         'target_workflow_version_id',
+        'target_approval_route_id',
     ];
 
     protected function casts(): array
@@ -36,6 +37,11 @@ class WorkflowRule extends Model
         return $this->belongsTo(WorkflowVersion::class);
     }
 
+    public function targetApprovalRoute(): BelongsTo
+    {
+        return $this->belongsTo(ApprovalRoute::class, 'target_approval_route_id');
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
@@ -44,5 +50,11 @@ class WorkflowRule extends Model
     public function conditions(): HasMany
     {
         return $this->hasMany(WorkflowRuleCondition::class);
+    }
+
+    public function conditionGroups(): HasMany
+    {
+        return $this->hasMany(WorkflowConditionGroup::class)
+            ->orderBy('group_order');
     }
 }

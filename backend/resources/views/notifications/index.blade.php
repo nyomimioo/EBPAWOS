@@ -126,6 +126,24 @@
                             View Department Manager Assignment
                         </a>
                         @endif
+                        @if($notification->related_type === \App\Models\OfficerActingAssignment::class && $notification->related_id)
+                        <a href="{{ route('officer-acting-assignments.notification', $notification->related_id) }}"
+                            class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
+                            View Officer Acting Assignment
+                        </a>
+                        @endif
+                        @if($notification->related_type === \App\Models\Task::class && $notification->related_id)
+                        <a href="{{ route('tasks.show', $notification->related_id) }}"
+                            class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
+                            Review Approval Task
+                        </a>
+                        @endif
+                        @if($notification->related_type === \App\Models\Request::class && $notification->related_id)
+                        <a href="{{ route('requests.show', $notification->related_id) }}"
+                            class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
+                            View Request
+                        </a>
+                        @endif
                     </div>
 
                     <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">

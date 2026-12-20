@@ -19,10 +19,12 @@ class WorkflowVersionController extends Controller
     public function index(Workflow $workflow): View
     {
         $this->authorize('workflows.view');
+        $versions = $this->workflowVersionService->getVersions($workflow->id);
+        $versions->load('requestFormSchemaVersion');
 
         return view('workflow-versions.index', [
             'workflow' => $workflow->load('requestType', 'status'),
-            'versions' => $this->workflowVersionService->getVersions($workflow->id),
+            'versions' => $versions,
         ]);
     }
 

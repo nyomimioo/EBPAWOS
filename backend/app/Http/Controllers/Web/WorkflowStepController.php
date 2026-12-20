@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -37,6 +39,7 @@ class WorkflowStepController extends Controller
             'workflow' => $workflow->load('requestType'),
             'version' => $version->load('status'),
             'steps' => $this->stepService->getSteps($version->id),
+            'routes' => $this->routesForVersion($version, true),
         ]);
     }
 
@@ -53,6 +56,7 @@ class WorkflowStepController extends Controller
                 ->where('is_active', true)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
+            'routes' => $this->routesForVersion($version),
         ]);
     }
 
@@ -99,7 +103,26 @@ class WorkflowStepController extends Controller
                 ->where('is_active', true)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
+            'routes' => $this->routesForVersion($version),
         ]);
+    }
+
+    private function routesForVersion(
+        WorkflowVersion $version,
+        bool $withStepCount = false
+    ): Collection {
+        if (! Schema::hasTable('approval_routes')) {
+            return collect();
+        }
+
+        $query = $version->approvalRoutes();
+        if ($withStepCount) {
+            $query->withCount('steps');
+        } else {
+            $query->where('is_active', true)->orderByDesc('is_default');
+        }
+
+        return $query->get();
     }
 
     public function update(
@@ -318,6 +341,7 @@ class WorkflowStepController extends Controller
     {
         $data = $request->safe()->only([
             'step_name',
+            'approval_route_id',
             'assignee_type',
             'assigned_role_id',
             'assigned_user_id',

@@ -31,6 +31,11 @@ class RequestType extends Model
         return $this->hasOne(WorkflowRuleSet::class);
     }
 
+    public function formSchema(): HasOne
+    {
+        return $this->hasOne(RequestFormSchema::class);
+    }
+
     public function workflows(): HasMany
     {
         return $this->hasMany(Workflow::class);

@@ -11,7 +11,8 @@ use Illuminate\Validation\ValidationException;
 class WorkflowStepAssigneeResolver
 {
     public function __construct(
-        private readonly WorkflowStepAssigneeEligibility $eligibility
+        private readonly WorkflowStepAssigneeEligibility $eligibility,
+        private readonly OfficerActingAuthorityResolver $officerAuthority
     ) {}
 
     public function resolve(WorkflowStep $step, User $requester): User
@@ -32,6 +33,10 @@ class WorkflowStepAssigneeResolver
             $department = Department::query()
                 ->where('is_active', true)
                 ->find($step->eligibility_department_id);
+
+            if ($role && $department && $this->officerAuthority->isOfficerRole($role)) {
+                return $this->officerAuthority->resolve($department, $role, $requester);
+            }
 
             $assignee = $role && $department && $step->assigned_user_id !== null
                 ? $this->eligibility
@@ -107,6 +112,10 @@ class WorkflowStepAssigneeResolver
             throw ValidationException::withMessages([
                 'workflow' => 'No eligible Primary or acting Department Manager is available for the first approval step.',
             ]);
+        }
+
+        if ($this->officerAuthority->isOfficerRole($role)) {
+            return $this->officerAuthority->resolve($department, $role, $requester);
         }
 
         $assignee = $this->eligibility

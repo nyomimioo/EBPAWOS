@@ -97,6 +97,15 @@
                     <tr class="transition hover:bg-slate-50">
                         <td class="whitespace-nowrap px-5 py-4 text-sm font-semibold text-slate-800">
                             Version {{ $version->version_number }}
+                            <span class="mt-1 block text-xs font-normal text-slate-500">
+                                Form Schema:
+                                @if($version->requestFormSchemaVersion)
+                                    v{{ $version->requestFormSchemaVersion->version_number }}
+                                    ({{ $version->requestFormSchemaVersion->status }})
+                                @else
+                                    Not configured
+                                @endif
+                            </span>
                         </td>
 
                         <td class="whitespace-nowrap px-5 py-4">
@@ -129,6 +138,11 @@
         <a href="{{ route('workflows.versions.steps.index', [$workflow, $version]) }}"
             class="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
             Manage Steps
+        </a>
+
+        <a href="{{ route('workflows.versions.routes.index', [$workflow, $version]) }}"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
+            Approval Routes
         </a>
 
         <a href="{{ route('workflows.versions.rules.index', [$workflow, $version]) }}"

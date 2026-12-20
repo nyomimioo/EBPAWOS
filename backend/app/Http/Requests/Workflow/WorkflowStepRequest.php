@@ -5,6 +5,7 @@ namespace App\Http\Requests\Workflow;
 use App\Models\Department;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\WorkflowVersion;
 use App\Services\WorkflowStepAssigneeEligibility;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
@@ -22,6 +23,9 @@ abstract class WorkflowStepRequest extends FormRequest
     {
         $rules = [
             'step_name' => ['required', 'string', 'max:255'],
+            'approval_route_id' => ['nullable', 'integer'],
+            'route_step_order' => ['prohibited'],
+            'step_order' => ['prohibited'],
             'assignee_type' => ['required', Rule::in(['ROLE', 'USER'])],
 
             'assigned_role_id' => [
@@ -56,6 +60,13 @@ abstract class WorkflowStepRequest extends FormRequest
                 Rule::exists('departments', 'id')->where('is_active', true),
             ],
         ];
+
+        $version = $this->route('version');
+        if ($version instanceof WorkflowVersion && \Illuminate\Support\Facades\Schema::hasTable('approval_routes')) {
+            $rules['approval_route_id'][] = Rule::exists('approval_routes', 'id')
+                ->where('workflow_version_id', $version->id)
+                ->where('is_active', true);
+        }
 
         $assignedRole = $this->input('assignee_type') === 'ROLE'
             ? Role::query()->find($this->input('assigned_role_id'))

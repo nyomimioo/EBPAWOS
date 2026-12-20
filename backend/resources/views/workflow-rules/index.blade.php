@@ -85,6 +85,7 @@
                     <tr>
                         <th class="px-5 py-4 font-semibold">Priority</th>
                         <th class="px-5 py-4 font-semibold">Rule Name</th>
+                        <th class="px-5 py-4 font-semibold">Target Route</th>
                         <th class="px-5 py-4 font-semibold">Conditions</th>
                         <th class="px-5 py-4 font-semibold">Status</th>
                         <th class="px-5 py-4 font-semibold">Actions</th>
@@ -102,6 +103,10 @@
 
                         <td class="px-5 py-4 font-semibold text-slate-800">
                             {{ $rule->rule_name }}
+                        </td>
+
+                        <td class="px-5 py-4 text-slate-600">
+                            {{ $rule->targetApprovalRoute?->route_name ?? 'Not configured' }}
                         </td>
 
                         <td class="px-5 py-4">
@@ -173,7 +178,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="px-5 py-14 text-center">
+                        <td colspan="6" class="px-5 py-14 text-center">
                             <h3 class="font-semibold text-slate-700">No workflow rules configured</h3>
                             <p class="mt-1 text-sm text-slate-500">
                                 Add rules to route requests according to their submitted data.

@@ -11,6 +11,8 @@ use App\Models\WorkflowRule;
 use App\Models\WorkflowVersion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class WorkflowRuleController extends Controller
@@ -44,6 +46,7 @@ class WorkflowRuleController extends Controller
         return view('workflow-rules.create', [
             'workflow' => $workflow,
             'version' => $version->load('status'),
+            'routes' => $this->routesForVersion($version),
         ]);
     }
 
@@ -59,6 +62,7 @@ class WorkflowRuleController extends Controller
             $request->safe()->only([
                 'rule_name',
                 'priority',
+                'target_approval_route_id',
             ]),
             $request->user(),
             $request->ip()
@@ -82,7 +86,20 @@ class WorkflowRuleController extends Controller
             'workflow' => $workflow,
             'version' => $version->load('status'),
             'rule' => $rule->load('conditions'),
+            'routes' => $this->routesForVersion($version),
         ]);
+    }
+
+    private function routesForVersion(WorkflowVersion $version): Collection
+    {
+        if (! Schema::hasTable('approval_routes')) {
+            return collect();
+        }
+
+        return $version->approvalRoutes()
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->get();
     }
 
     public function update(
@@ -100,6 +117,7 @@ class WorkflowRuleController extends Controller
             $request->safe()->only([
                 'rule_name',
                 'priority',
+                'target_approval_route_id',
             ]),
             $request->user(),
             $request->ip()

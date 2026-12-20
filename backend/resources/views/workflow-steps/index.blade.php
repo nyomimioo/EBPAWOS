@@ -30,6 +30,10 @@
                 class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
                 Back to Versions
             </a>
+            <a href="{{ route('workflows.versions.routes.index', [$workflow, $version]) }}"
+                class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-[#285CA3]">
+                Manage Routes
+            </a>
 
             @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
             <a href="{{ route('workflows.versions.steps.create', [$workflow, $version]) }}"
@@ -66,6 +70,7 @@
                 <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                         <th class="px-5 py-3 font-semibold">Order</th>
+                        <th class="px-5 py-3 font-semibold">Approval Route</th>
                         <th class="px-5 py-3 font-semibold">Step Name</th>
                         <th class="px-5 py-3 font-semibold">Assignee Type</th>
                         <th class="px-5 py-3 font-semibold">Assigned To</th>
@@ -77,9 +82,10 @@
                     <tr class="transition hover:bg-slate-50/70">
                         <td class="px-5 py-4">
                             <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#285CA3]">
-                                {{ $step->step_order }}
+                                {{ $step->route_step_order ?? $step->step_order }}
                             </span>
                         </td>
+                        <td class="px-5 py-4 text-slate-600">{{ $step->approvalRoute?->route_name ?? 'Legacy route' }}</td>
                         <td class="px-5 py-4 font-semibold text-slate-800">
                             {{ $step->step_name }}
                         </td>
@@ -108,7 +114,6 @@
                         <td class="px-5 py-4">
                             <div class="flex items-center justify-end gap-2">
                                 @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
-                                @if(!$loop->first)
                                 <form method="POST"
                                     action="{{ route('workflows.versions.steps.move', [$workflow, $version, $step]) }}">
                                     @csrf
@@ -120,8 +125,6 @@
                                         Move up
                                     </button>
                                 </form>
-                                @endif
-                                @if(!$loop->last)
                                 <form method="POST"
                                     action="{{ route('workflows.versions.steps.move', [$workflow, $version, $step]) }}">
                                     @csrf
@@ -133,7 +136,6 @@
                                         Move down
                                     </button>
                                 </form>
-                                @endif
                                 <a href="{{ route('workflows.versions.steps.edit', [$workflow, $version, $step]) }}"
                                     class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
                                     Edit
@@ -156,7 +158,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="px-5 py-14 text-center">
+                        <td colspan="6" class="px-5 py-14 text-center">
                             <h3 class="font-semibold text-slate-700">No workflow steps configured</h3>
                             <p class="mt-1 text-sm text-slate-500">
                                 Add at least one step before publishing this version.

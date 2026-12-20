@@ -46,6 +46,12 @@
         </form>
 
         @if($selectedType)
+        @if($schemaUnavailable)
+        <div class="mt-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+            <p class="font-semibold">This Request Type is not available for submission yet.</p>
+            <p class="mt-1">An active Published Workflow Version linked to a usable Published request form has not been configured. Please contact an administrator.</p>
+        </div>
+        @else
         <form method="POST" action="{{ route('requests.store') }}" class="mt-6 space-y-5">
             @csrf
             <input type="hidden" name="request_type_id" value="{{ $selectedType->id }}">
@@ -75,27 +81,64 @@
 
             @if($fields)
             <div class="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <h2 class="text-sm font-bold text-[#142D4E]">{{ $selectedType->type_name }} information</h2>
+                <h2 class="text-sm font-bold text-[#142D4E]">Request information</h2>
                 @foreach($fields as $key => $field)
                 @php
-                    $inputType = match ($field['type']) {
-                        'date' => 'date',
-                        'time' => 'time',
+                    $config = $field->validation_config ?? [];
+                    $inputType = match ($field->field_type) {
                         'integer', 'decimal' => 'number',
+                        'date', 'time' => $field->field_type,
                         default => 'text',
                     };
+                    $errorKey = 'request_data.'.$key;
+                    $inputId = 'request_data_'.$key;
+                    $oldValue = old($errorKey);
+                    $displayValue = is_scalar($oldValue) ? (string) $oldValue : '';
                 @endphp
                 <div>
-                    <label for="request_data_{{ $key }}" class="mb-1.5 block text-sm font-semibold text-slate-700">
-                        {{ $field['label'] }}
+                    <label for="{{ $inputId }}" class="mb-1.5 block text-sm font-semibold text-slate-700">
+                        {{ $field->label }}@if($field->is_required)<span class="ml-1 text-red-600" aria-hidden="true">*</span>@endif
                     </label>
-                    <input id="request_data_{{ $key }}" name="request_data[{{ $key }}]"
-                        type="{{ $inputType }}"
-                        @if($field['type'] === 'decimal') step="any" @endif
-                        @if($field['type'] === 'integer') step="1" @endif
-                        value="{{ old('request_data.'.$key) }}"
+                    @if($field->field_type === 'textarea')
+                    <textarea id="{{ $inputId }}" name="request_data[{{ $key }}]" rows="4"
+                        @if($field->is_required) required @endif
+                        @if(isset($config['min_length'])) minlength="{{ $config['min_length'] }}" @endif
+                        @if(isset($config['max_length'])) maxlength="{{ $config['max_length'] }}" @endif
+                        aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">{{ $displayValue }}</textarea>
+                    @elseif($field->field_type === 'select')
+                    <select id="{{ $inputId }}" name="request_data[{{ $key }}]"
+                        @if($field->is_required) required @endif
+                        aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
                         class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
-                    @error('request_data.'.$key)
+                        <option value="">Choose an option</option>
+                        @foreach($field->options->where('is_active', true) as $option)
+                        <option value="{{ $option->option_value }}" @selected($displayValue === (string) $option->option_value)>
+                            {{ $option->label }}
+                        </option>
+                        @endforeach
+                    </select>
+                    @elseif($field->field_type === 'checkbox')
+                    <input type="hidden" name="request_data[{{ $key }}]" value="0">
+                    <input id="{{ $inputId }}" name="request_data[{{ $key }}]" type="checkbox" value="1"
+                        @if($field->is_required) required @endif
+                        @checked($displayValue === '1')
+                        aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
+                        class="h-4 w-4 rounded border-slate-300 text-[#285CA3] focus:ring-[#285CA3]">
+                    @else
+                    <input id="{{ $inputId }}" name="request_data[{{ $key }}]" type="{{ $inputType }}"
+                        @if($field->field_type === 'decimal') step="any" @endif
+                        @if($field->field_type === 'integer') step="1" @endif
+                        @if($field->is_required) required @endif
+                        @if(isset($config['minimum'])) min="{{ $config['minimum'] }}" @endif
+                        @if(isset($config['maximum'])) max="{{ $config['maximum'] }}" @endif
+                        @if(isset($config['min_length'])) minlength="{{ $config['min_length'] }}" @endif
+                        @if(isset($config['max_length'])) maxlength="{{ $config['max_length'] }}" @endif
+                        value="{{ $displayValue }}"
+                        aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
+                        class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+                    @endif
+                    @error($errorKey)
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                     @enderror
                 </div>
@@ -188,6 +231,7 @@
                 updateDuration();
             })();
         </script>
+        @endif
         @endif
         @endif
     </section>

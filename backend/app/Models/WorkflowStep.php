@@ -10,6 +10,8 @@ class WorkflowStep extends Model
 {
     protected $fillable = [
         'workflow_version_id',
+        'approval_route_id',
+        'route_step_order',
         'step_order',
         'step_name',
         'assignee_type',
@@ -23,12 +25,18 @@ class WorkflowStep extends Model
     {
         return [
             'step_order' => 'integer',
+            'route_step_order' => 'integer',
         ];
     }
 
     public function workflowVersion(): BelongsTo
     {
         return $this->belongsTo(WorkflowVersion::class);
+    }
+
+    public function approvalRoute(): BelongsTo
+    {
+        return $this->belongsTo(ApprovalRoute::class);
     }
 
     public function assignedRole(): BelongsTo

@@ -39,6 +39,14 @@ class Request extends Model
         return $this->belongsTo(RequestType::class);
     }
 
+    public function requestFormSchemaVersion(): BelongsTo
+    {
+        return $this->belongsTo(
+            RequestFormSchemaVersion::class,
+            'request_form_schema_version_id'
+        );
+    }
+
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class);

@@ -3,6 +3,9 @@
 namespace App\Http\Requests\Workflow;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use App\Models\WorkflowVersion;
+use Illuminate\Support\Facades\Schema;
 
 abstract class WorkflowRuleRequest extends FormRequest
 {
@@ -13,7 +16,7 @@ abstract class WorkflowRuleRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'rule_name' => [
                 'required',
                 'string',
@@ -25,6 +28,19 @@ abstract class WorkflowRuleRequest extends FormRequest
                 'integer',
                 'min:1',
             ],
+            'target_approval_route_id' => ['nullable', 'integer'],
         ];
+
+        $version = $this->route('version');
+        if ($version instanceof WorkflowVersion && Schema::hasTable('approval_routes')) {
+            $rules['target_approval_route_id'][] = [
+                'required',
+                Rule::exists('approval_routes', 'id')
+                    ->where('workflow_version_id', $version->id)
+                    ->where('is_active', true),
+            ];
+        }
+
+        return $rules;
     }
 }

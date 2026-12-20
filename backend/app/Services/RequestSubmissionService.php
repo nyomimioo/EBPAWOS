@@ -11,6 +11,7 @@ use App\Models\RequestType;
 use App\Models\User;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -22,14 +23,22 @@ class RequestSubmissionService
         private readonly WorkflowRuleEvaluatorInterface $workflowRuleEvaluator,
         private readonly WorkflowStepAssigneeResolver $assigneeResolver,
         private readonly NotificationServiceInterface $notificationService,
-        private readonly SystemSettingService $systemSettingService
+        private readonly SystemSettingService $systemSettingService,
+        private readonly RequestFormSchemaSubmissionValidator $formSchemaSubmissionValidator,
+        private readonly WorkflowReleaseResolver $workflowReleaseResolver
     ) {}
 
     public function submit(
         array $data,
-        User $actor
+        User $actor,
+        ?string $ipAddress = null,
+        ?int $publishedSchemaVersionId = null
     ): EmployeeRequest {
-        return DB::transaction(function () use ($data, $actor): EmployeeRequest {
+        return DB::transaction(function () use (
+            $data,
+            $actor,
+            $publishedSchemaVersionId
+        ): EmployeeRequest {
             $requester = User::query()
                 ->with(['accountStatus.category', 'department'])
                 ->lockForUpdate()
@@ -66,6 +75,32 @@ class RequestSubmissionService
                     'request_type_id' => 'Choose an active Request Type.',
                 ]);
             }
+
+            $releaseVersion = $this->workflowReleaseResolver
+                ->publishedWorkflowVersionFor($requestType);
+            $schemaVersion = $this->workflowReleaseResolver
+                ->publishedFormSchemaVersionFor($requestType);
+            if (
+                ! $releaseVersion
+                || ! $schemaVersion
+                || ! $this->formSchemaSubmissionValidator->isUsable($schemaVersion)
+            ) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'This Request Type does not have an active Published Workflow Version linked to a usable Published request form. Contact an administrator.',
+                ]);
+            }
+
+            if (
+                $publishedSchemaVersionId !== null
+                && (int) $schemaVersion->id !== $publishedSchemaVersionId
+            ) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'The Published request form changed. Reload the form and submit again.',
+                ]);
+            }
+
+            $data['request_data'] = $this->formSchemaSubmissionValidator
+                ->validateRequestData($schemaVersion, $data['request_data'] ?? null);
 
             if ($requestType->type_name === 'Leave Request') {
                 $requestData = $data['request_data'] ?? [];
@@ -124,6 +159,8 @@ class RequestSubmissionService
                 'status_id' => $requestStatus->id,
                 'submitted_at' => $submittedAt,
             ]);
+            $request->request_form_schema_version_id = $schemaVersion->id;
+            $request->save();
             $request->setRelation('requestType', $requestType);
 
             try {
@@ -154,12 +191,34 @@ class RequestSubmissionService
                 ]);
             }
 
-            $firstStep = $version->steps()
-                ->orderBy('step_order')
+            if ((int) $version->id !== (int) $releaseVersion->id) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'The active Workflow Version changed. Reload the form and submit again.',
+                ]);
+            }
+
+            $route = Schema::hasTable('approval_routes')
+                ? $this->workflowRuleEvaluator->resolveApprovalRoute($request, $version)
+                : null;
+
+            $firstStepQuery = $route
+                ? $route->steps()->where('route_step_order', 1)
+                : $version->steps()->orderBy('step_order');
+            $firstStep = $firstStepQuery
                 ->lockForUpdate()
                 ->first();
 
-            if (! $firstStep || (int) $firstStep->step_order !== 1) {
+            if (
+                ! $firstStep
+                || (
+                    $route !== null
+                    && (int) $firstStep->route_step_order !== 1
+                )
+                || (
+                    $route === null
+                    && (int) $firstStep->step_order !== 1
+                )
+            ) {
                 throw ValidationException::withMessages([
                     'workflow' => 'The Published Workflow has no usable first approval step.',
                 ]);
@@ -173,13 +232,17 @@ class RequestSubmissionService
             $taskStatus = $this->findLookupValue('TASK_STATUS', 'PENDING');
             $taskPriority = $this->findLookupValue('TASK_PRIORITY', 'NORMAL');
 
-            $instance = $this->requestRepository->createWorkflowInstance([
+            $instanceData = [
                 'request_id' => $request->id,
                 'workflow_version_id' => $version->id,
                 'current_step_id' => $firstStep->id,
                 'status_id' => $instanceStatus->id,
                 'started_at' => $submittedAt,
-            ]);
+            ];
+            if (Schema::hasColumn('workflow_instances', 'approval_route_id')) {
+                $instanceData['approval_route_id'] = $route?->id;
+            }
+            $instance = $this->requestRepository->createWorkflowInstance($instanceData);
 
             $this->requestRepository->createRequestStatusHistory([
                 'request_id' => $request->id,
@@ -201,6 +264,15 @@ class RequestSubmissionService
                 'description' => 'Review submitted request '.$request->reference_number.'.',
                 'status_id' => $taskStatus->id,
                 'priority_id' => $taskPriority->id,
+            ]);
+
+            DB::table('task_status_histories')->insert([
+                'task_id' => $task->id,
+                'old_status_id' => null,
+                'new_status_id' => $taskStatus->id,
+                'changed_by' => $requester->id,
+                'comment' => 'Approval task assigned.',
+                'changed_at' => $submittedAt,
             ]);
 
             $this->notificationService->createForUser(

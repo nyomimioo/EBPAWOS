@@ -47,6 +47,13 @@ class PermissionSeeder extends Seeder
                 'create',
                 'revoke',
             ],
+            'officer-acting-assignments' => [
+                'view',
+                'create',
+                'revoke',
+                'history',
+                'manage',
+            ],
             'positions' => [
                 'view',
                 'create',

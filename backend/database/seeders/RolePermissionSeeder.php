@@ -74,6 +74,11 @@ class RolePermissionSeeder extends Seeder
             'Department Manager' => [
                 'dashboard.view',
                 'requests.view',
+                'officer-acting-assignments.view',
+                'officer-acting-assignments.create',
+                'officer-acting-assignments.revoke',
+                'officer-acting-assignments.history',
+                'officer-acting-assignments.manage',
                 'approvals.view',
                 'approvals.approve',
                 'approvals.reject',

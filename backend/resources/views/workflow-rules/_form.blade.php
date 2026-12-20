@@ -3,6 +3,24 @@
 @endphp
 
 <div>
+    <label for="target_approval_route_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
+        Approval Route <span class="text-red-500">*</span>
+    </label>
+    <select id="target_approval_route_id" name="target_approval_route_id" required
+        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
+        <option value="">Select route</option>
+        @foreach($routes as $route)
+        <option value="{{ $route->id }}" @selected((string) old('target_approval_route_id', $rule?->target_approval_route_id ?? $routes->firstWhere('is_default', true)?->id) === (string) $route->id)>
+            {{ $route->route_name }}{{ $route->is_default ? ' (Default)' : '' }}
+        </option>
+        @endforeach
+    </select>
+    @error('target_approval_route_id')
+    <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
+    @enderror
+</div>
+
+<div>
     <label for="rule_name" class="mb-1.5 block text-sm font-semibold text-slate-700">
         Rule Name <span class="text-red-500">*</span>
     </label>
@@ -38,7 +56,7 @@
     <p class="mt-1 text-xs leading-5 text-slate-500">
         Conditions will be configured separately. When multiple active rules exist,
         the system evaluates them by priority and selects the first matching rule.
-        If no rule matches, the configured default workflow version is used.
+        If no rule matches, the default Approval Route is used. Rules choose a route only and do not grant approval authority.
     </p>
 </div>
 

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Contracts\WorkflowRuleRepositoryInterface;
 use App\Contracts\WorkflowRuleServiceInterface;
 use App\Models\AuditLog;
+use App\Models\ApprovalRoute;
+use App\Models\WorkflowConditionGroup;
 use App\Models\User;
 use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleSet;
@@ -50,14 +52,26 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
                 (int) $data['priority']
             );
 
-            $rule = $this->ruleRepository->create([
+            $ruleData = [
                 'workflow_rule_set_id' => $ruleSet->id,
                 'workflow_version_id' => $version->id,
                 'rule_name' => $data['rule_name'],
                 'priority' => (int) $data['priority'],
                 'is_active' => true,
                 'created_by' => $actor->id,
-            ]);
+            ];
+            if (Schema::hasColumn('workflow_rules', 'target_approval_route_id')) {
+                $ruleData['target_approval_route_id'] = $this->targetRouteId(
+                    $version,
+                    $data['target_approval_route_id'] ?? null
+                );
+            }
+
+            $rule = $this->ruleRepository->create($ruleData);
+
+            if (Schema::hasTable('workflow_condition_groups')) {
+                $rule->conditionGroups()->create(['group_order' => 1]);
+            }
 
             $this->writeAuditLog(
                 $actor,
@@ -92,10 +106,18 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
                 (int) $rule->id
             );
 
-            $this->ruleRepository->update($rule, [
+            $ruleData = [
                 'rule_name' => $data['rule_name'],
                 'priority' => (int) $data['priority'],
-            ]);
+            ];
+            if (Schema::hasColumn('workflow_rules', 'target_approval_route_id')) {
+                $ruleData['target_approval_route_id'] = $this->targetRouteId(
+                    $version,
+                    $data['target_approval_route_id'] ?? null
+                );
+            }
+
+            $this->ruleRepository->update($rule, $ruleData);
 
             $this->writeAuditLog(
                 $actor,
@@ -106,6 +128,28 @@ class WorkflowRuleService implements WorkflowRuleServiceInterface
 
             return $rule->fresh(['conditions', 'workflowVersion']);
         });
+    }
+
+    private function targetRouteId(WorkflowVersion $version, mixed $routeId): ?int
+    {
+        if (! Schema::hasTable('approval_routes')) {
+            return null;
+        }
+
+        $route = $routeId === null
+            ? $version->approvalRoutes()->where('is_default', true)->where('is_active', true)->first()
+            : $version->approvalRoutes()
+                ->whereKey($routeId)
+                ->where('is_active', true)
+                ->first();
+
+        if (! $route) {
+            throw ValidationException::withMessages([
+                'target_approval_route_id' => 'Choose an active Approval Route belonging to this Workflow Version.',
+            ]);
+        }
+
+        return (int) $route->id;
     }
 
     public function deactivateRule(

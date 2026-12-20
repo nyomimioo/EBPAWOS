@@ -10,6 +10,8 @@ use App\Contracts\DepartmentRepositoryInterface;
 use App\Contracts\DepartmentServiceInterface;
 use App\Contracts\DepartmentManagerAssignmentRepositoryInterface;
 use App\Contracts\DepartmentManagerAssignmentServiceInterface;
+use App\Contracts\OfficerActingAssignmentRepositoryInterface;
+use App\Contracts\OfficerActingAssignmentServiceInterface;
 use App\Contracts\PositionRepositoryInterface;
 use App\Contracts\PositionServiceInterface;
 use App\Contracts\ProfileRepositoryInterface;
@@ -41,6 +43,7 @@ use App\Repositories\AuditLogRepository;
 use App\Repositories\DashboardRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\DepartmentManagerAssignmentRepository;
+use App\Repositories\OfficerActingAssignmentRepository;
 use App\Repositories\PositionRepository;
 use App\Repositories\ProfileRepository;
 use App\Repositories\ReportsRepository;
@@ -58,6 +61,7 @@ use App\Repositories\UserRepository;
 use App\Services\AuditLogService;
 use App\Services\DepartmentService;
 use App\Services\DepartmentManagerAssignmentService;
+use App\Services\OfficerActingAssignmentService;
 use App\Services\PositionService;
 use App\Services\RequestTypeService;
 use App\Services\ReportsService;
@@ -119,6 +123,14 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             DepartmentManagerAssignmentServiceInterface::class,
             DepartmentManagerAssignmentService::class
+        );
+        $this->app->bind(
+            OfficerActingAssignmentRepositoryInterface::class,
+            OfficerActingAssignmentRepository::class
+        );
+        $this->app->bind(
+            OfficerActingAssignmentServiceInterface::class,
+            OfficerActingAssignmentService::class
         );
 
         $this->app->bind(PositionRepositoryInterface::class, PositionRepository::class);

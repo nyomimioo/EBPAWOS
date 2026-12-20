@@ -3,6 +3,24 @@
 @endphp
 
 <div>
+    <label for="approval_route_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
+        Approval Route <span class="text-red-500">*</span>
+    </label>
+    <select id="approval_route_id" name="approval_route_id" required
+        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
+        <option value="">Select route</option>
+        @foreach($routes as $route)
+            <option value="{{ $route->id }}" @selected((string) old('approval_route_id', $step?->approval_route_id ?? $routes->firstWhere('is_default', true)?->id) === (string) $route->id)>
+                {{ $route->route_name }}{{ $route->is_default ? ' (Default)' : '' }}
+            </option>
+        @endforeach
+    </select>
+    @error('approval_route_id')
+        <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
+    @enderror
+</div>
+
+<div>
     <label for="step_name" class="mb-1.5 block text-sm font-semibold text-slate-700">
         Step Name <span class="text-red-500">*</span>
     </label>

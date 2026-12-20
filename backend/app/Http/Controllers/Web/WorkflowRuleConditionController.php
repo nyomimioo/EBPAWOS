@@ -8,18 +8,25 @@ use App\Http\Requests\Workflow\StoreWorkflowRuleConditionRequest;
 use App\Http\Requests\Workflow\UpdateWorkflowRuleConditionRequest;
 use App\Http\Requests\Workflow\ReorderWorkflowRuleConditionsRequest;
 use App\Models\Workflow;
+use App\Models\WorkflowConditionGroup;
 use App\Models\WorkflowVersion;
 use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleCondition;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
+use App\Support\Workflow\WorkflowConditionOperatorRegistry;
+use App\Services\WorkflowConditionGroupService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class WorkflowRuleConditionController extends Controller
 {
     public function __construct(
         protected WorkflowRuleConditionServiceInterface $conditionService,
-        protected WorkflowConditionFieldRegistry $fieldRegistry
+        protected WorkflowConditionFieldRegistry $fieldRegistry,
+        protected WorkflowConditionOperatorRegistry $operatorRegistry,
+        protected WorkflowConditionGroupService $groupService
     ) {}
 
     public function index(
@@ -39,6 +46,9 @@ class WorkflowRuleConditionController extends Controller
             'version' => $version,
             'rule' => $rule,
             'conditions' => $this->conditionService->getConditions($rule->id),
+            'groups' => Schema::hasTable('workflow_condition_groups')
+                ? $rule->conditionGroups()->with('conditions.requestFormField.options')->get()
+                : collect(),
         ]);
     }
 
@@ -53,7 +63,12 @@ class WorkflowRuleConditionController extends Controller
         $this->ensureDraft($version);
 
         $workflow->load('requestType');
-        $fields = $this->getFields($workflow);
+        $fields = $this->getFields($workflow, $version);
+        $groups = Schema::hasTable('workflow_condition_groups')
+            ? $rule->conditionGroups()->orderBy('group_order')->get()
+            : collect();
+        $selectedGroup = $groups->firstWhere('id', (int) request()->query('group_id'))
+            ?? $groups->first();
 
         return view('workflow-rule-conditions.create', [
             'workflow' => $workflow,
@@ -61,6 +76,8 @@ class WorkflowRuleConditionController extends Controller
             'rule' => $rule,
             'fields' => $fields,
             'operatorOptions' => $this->getOperatorOptions($fields),
+            'groups' => $groups,
+            'selectedGroup' => $selectedGroup,
         ]);
     }
 
@@ -97,7 +114,12 @@ class WorkflowRuleConditionController extends Controller
         $this->ensureDraft($version);
 
         $workflow->load('requestType');
-        $fields = $this->getFields($workflow);
+        $fields = $this->getFields($workflow, $version);
+        $groups = Schema::hasTable('workflow_condition_groups')
+            ? $rule->conditionGroups()->orderBy('group_order')->get()
+            : collect();
+        $selectedGroup = $groups->firstWhere('id', $condition->condition_group_id)
+            ?? $groups->first();
 
         return view('workflow-rule-conditions.edit', [
             'workflow' => $workflow,
@@ -106,6 +128,8 @@ class WorkflowRuleConditionController extends Controller
             'condition' => $condition,
             'fields' => $fields,
             'operatorOptions' => $this->getOperatorOptions($fields),
+            'groups' => $groups,
+            'selectedGroup' => $selectedGroup,
         ]);
     }
 
@@ -175,6 +199,67 @@ class WorkflowRuleConditionController extends Controller
             ->with('success', 'Condition order updated successfully.');
     }
 
+    public function storeGroup(
+        Request $request,
+        Workflow $workflow,
+        WorkflowVersion $version,
+        WorkflowRule $rule
+    ): RedirectResponse {
+        abort_unless(auth()->user()->can('workflows.update'), 403);
+        $this->ensureRuleBelongsToVersion($workflow, $version, $rule);
+        $this->ensureDraft($version);
+        $this->groupService->createGroup($rule, $request->user(), $request->ip());
+
+        return $this->redirectToConditions($workflow, $version, $rule)
+            ->with('success', 'OR condition group added.');
+    }
+
+    public function moveGroup(
+        Request $request,
+        Workflow $workflow,
+        WorkflowVersion $version,
+        WorkflowRule $rule,
+        WorkflowConditionGroup $group
+    ): RedirectResponse {
+        abort_unless(auth()->user()->can('workflows.update'), 403);
+        $this->ensureRuleBelongsToVersion($workflow, $version, $rule);
+        abort_unless((int) $group->workflow_rule_id === (int) $rule->id, 404);
+        $this->ensureDraft($version);
+        $validated = $request->validate(['direction' => ['required', 'in:up,down']]);
+        $this->groupService->moveGroup(
+            $rule,
+            $group,
+            $validated['direction'],
+            $request->user(),
+            $request->ip()
+        );
+
+        return $this->redirectToConditions($workflow, $version, $rule)
+            ->with('success', 'Condition group order updated.');
+    }
+
+    public function destroyGroup(
+        Request $request,
+        Workflow $workflow,
+        WorkflowVersion $version,
+        WorkflowRule $rule,
+        WorkflowConditionGroup $group
+    ): RedirectResponse {
+        abort_unless(auth()->user()->can('workflows.update'), 403);
+        $this->ensureRuleBelongsToVersion($workflow, $version, $rule);
+        abort_unless((int) $group->workflow_rule_id === (int) $rule->id, 404);
+        $this->ensureDraft($version);
+        $this->groupService->deleteGroup(
+            $rule,
+            $group,
+            $request->user(),
+            $request->ip()
+        );
+
+        return $this->redirectToConditions($workflow, $version, $rule)
+            ->with('success', 'Condition group deleted.');
+    }
+
     private function ensureRuleBelongsToVersion(
         Workflow $workflow,
         WorkflowVersion $version,
@@ -200,8 +285,44 @@ class WorkflowRuleConditionController extends Controller
         );
     }
 
-    private function getFields(Workflow $workflow): array
+    private function getFields(Workflow $workflow, WorkflowVersion $version): array
     {
+        if (
+            Schema::hasColumn('workflow_versions', 'request_form_schema_version_id')
+            && $version->request_form_schema_version_id
+        ) {
+            $schemaVersion = $version->requestFormSchemaVersion()
+                ->with('fields.options')
+                ->first();
+            if (! $schemaVersion) {
+                return [];
+            }
+
+            $fields = [];
+            foreach ($schemaVersion->fields as $field) {
+                $operators = $this->operatorRegistry->operatorsForField($field);
+                if ($operators === []) {
+                    continue;
+                }
+                $fields[$field->field_key] = [
+                    'label' => $field->label,
+                    'type' => $this->operatorRegistry->typeForField($field),
+                    'field_type' => $field->field_type,
+                    'operators' => $operators,
+                    'options' => $field->options
+                        ->where('is_active', true)
+                        ->map(fn ($option) => [
+                            'value' => $option->option_value,
+                            'label' => $option->label,
+                        ])
+                        ->values()
+                        ->all(),
+                ];
+            }
+
+            return $fields;
+        }
+
         return $this->fieldRegistry->getFieldsForRequestType(
             $workflow->requestType->type_name
         );
@@ -212,9 +333,8 @@ class WorkflowRuleConditionController extends Controller
         $options = [];
 
         foreach ($fields as $fieldKey => $field) {
-            $options[$fieldKey] = $this->fieldRegistry->getOperatorsForType(
-                $field['type']
-            );
+            $options[$fieldKey] = $field['operators']
+                ?? $this->fieldRegistry->getOperatorsForType($field['type']);
         }
 
         return $options;

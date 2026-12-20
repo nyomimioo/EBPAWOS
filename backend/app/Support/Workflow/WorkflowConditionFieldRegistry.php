@@ -289,6 +289,7 @@ class WorkflowConditionFieldRegistry
             'EQUALS' => 'Equals',
             'BEFORE' => 'Before',
             'AFTER' => 'After',
+            'BETWEEN' => 'Between',
         ],
     ];
 

@@ -45,6 +45,16 @@
             </a>
             @endcan
             @endif
+            @if($version->status?->value_code === 'DRAFT' && $groups->isNotEmpty())
+            @can('workflows.update')
+            <form method="POST" action="{{ route('workflows.versions.rules.groups.store', [$workflow, $version, $rule]) }}">
+                @csrf
+                <button type="submit" class="inline-flex items-center justify-center rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                    + Add OR Group
+                </button>
+            </form>
+            @endcan
+            @endif
         </div>
     </div>
 
@@ -65,7 +75,7 @@
             <div>
                 <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Version / Rule</p>
                 <p class="mt-1 text-sm font-semibold text-slate-800">
-                    {{ $version->version_number }} · {{ $rule->rule_name }}
+                    {{ $version->version_number }} - {{ $rule->rule_name }}
                 </p>
             </div>
         </div>
@@ -81,15 +91,43 @@
             </div>
 
             <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#285CA3]">
-                AND Logic
+                AND within group Â· OR between groups
             </span>
         </div>
+
+        @if($groups->isNotEmpty())
+        <div class="space-y-3">
+            @foreach($groups as $group)
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3">
+                <div>
+                    <p class="text-sm font-semibold text-[#142D4E]">Alternative {{ $group->group_order }}</p>
+                    <p class="text-xs text-slate-500">{{ $group->conditions->count() }} AND condition(s)</p>
+                </div>
+                @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
+                <div class="flex gap-2">
+                    <a href="{{ route('workflows.versions.rules.conditions.create', [$workflow, $version, $rule, 'group_id' => $group->id]) }}" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#285CA3]">Add condition</a>
+                    @if(!$loop->first)
+                    <form method="POST" action="{{ route('workflows.versions.rules.groups.move', [$workflow, $version, $rule, $group]) }}">@csrf @method('PATCH')<input type="hidden" name="direction" value="up"><button class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">Move up</button></form>
+                    @endif
+                    @if(!$loop->last)
+                    <form method="POST" action="{{ route('workflows.versions.rules.groups.move', [$workflow, $version, $rule, $group]) }}">@csrf @method('PATCH')<input type="hidden" name="direction" value="down"><button class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">Move down</button></form>
+                    @endif
+                    @if($groups->count() > 1 && $group->conditions->isEmpty())
+                    <form method="POST" action="{{ route('workflows.versions.rules.groups.destroy', [$workflow, $version, $rule, $group]) }}" onsubmit="return confirm('Delete this empty condition group?')">@csrf @method('DELETE')<button class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700">Delete group</button></form>
+                    @endif
+                </div>
+                @endif
+            </div>
+            @endforeach
+        </div>
+        @endif
 
         <div class="overflow-x-auto">
             <table class="w-full min-w-[900px] divide-y divide-slate-100 text-left text-sm">
                 <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                         <th class="px-5 py-4 font-semibold">Order</th>
+                        <th class="px-5 py-4 font-semibold">OR Group</th>
                         <th class="px-5 py-4 font-semibold">Field</th>
                         <th class="px-5 py-4 font-semibold">Operator</th>
                         <th class="px-5 py-4 font-semibold">Condition Value</th>
@@ -104,6 +142,10 @@
                             <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-[#285CA3]">
                                 {{ $condition->condition_order }}
                             </span>
+                        </td>
+
+                        <td class="whitespace-nowrap px-5 py-4 text-slate-600">
+                            {{ $condition->conditionGroup?->group_order ?? 'Legacy' }}
                         </td>
 
                         <td class="px-5 py-4 font-semibold text-slate-800">
@@ -155,7 +197,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="px-5 py-14 text-center">
+                        <td colspan="6" class="px-5 py-14 text-center">
                             <h3 class="font-semibold text-slate-700">No conditions configured</h3>
                             <p class="mt-1 text-sm text-slate-500">
                                 Add conditions to define when this workflow rule should match.
@@ -177,7 +219,7 @@
         </div>
 
         <div class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-            All conditions in this rule must match (AND logic). Conditions are evaluated in ascending order.
+            All conditions in one group must match (AND). If any group matches, the rule matches (OR).
         </div>
     </div>
 </div>

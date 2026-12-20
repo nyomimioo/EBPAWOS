@@ -18,6 +18,8 @@ class StoreWorkflowRuleConditionRequest extends FormRequest
             'operator' => ['required', 'string', 'max:30'],
             'condition_value' => ['required', 'string', 'max:255'],
             'condition_value_to' => ['nullable', 'string', 'max:255'],
+            'condition_group_id' => ['nullable', 'integer'],
+            'request_form_field_id' => ['prohibited'],
         ];
     }
 }

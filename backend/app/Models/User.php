@@ -176,6 +176,16 @@ class User extends Authenticatable
         return $this->hasMany(DepartmentManagerAssignment::class, 'assigned_by');
     }
 
+    public function primaryOfficerResponsibilities(): HasMany
+    {
+        return $this->hasMany(OfficerResponsibility::class, 'primary_officer_id');
+    }
+
+    public function officerResponsibilityBackups(): HasMany
+    {
+        return $this->hasMany(OfficerResponsibilityBackup::class);
+    }
+
     public function employeeInvitations(): HasMany
     {
         return $this->hasMany(EmployeeInvitation::class);

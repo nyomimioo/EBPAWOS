@@ -5,21 +5,30 @@ namespace App\Services;
 use App\Contracts\WorkflowRuleConditionRepositoryInterface;
 use App\Contracts\WorkflowRuleConditionServiceInterface;
 use App\Models\AuditLog;
+use App\Models\RequestFormField;
+use App\Models\WorkflowConditionGroup;
 use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleCondition;
 use App\Models\WorkflowVersion;
 use App\Models\User;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
+use App\Support\Workflow\WorkflowConditionOperatorRegistry;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterface
 {
     public function __construct(
         protected WorkflowRuleConditionRepositoryInterface $conditionRepository,
-        protected WorkflowConditionFieldRegistry $fieldRegistry
-    ) {}
+        protected WorkflowConditionFieldRegistry $fieldRegistry,
+        protected ?WorkflowConditionOperatorRegistry $operatorRegistry = null,
+        protected ?WorkflowConditionDefinitionValidator $definitionValidator = null
+    ) {
+        $this->operatorRegistry ??= app(WorkflowConditionOperatorRegistry::class);
+        $this->definitionValidator ??= app(WorkflowConditionDefinitionValidator::class);
+    }
 
     public function getConditions(int $ruleId): Collection
     {
@@ -148,11 +157,12 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
                 ]);
             }
 
-            // Move existing rows to temporary negative positions first to avoid
-            // collisions with the unique (workflow_rule_id, condition_order) index.
+            $temporaryOffset = (int) $conditions->max('condition_order')
+                + $conditions->count()
+                + 1;
             foreach ($conditions as $condition) {
                 $condition->update([
-                    'condition_order' => -((int) $condition->id),
+                    'condition_order' => (int) $condition->condition_order + $temporaryOffset,
                 ]);
             }
 
@@ -177,6 +187,14 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
 
     protected function lockRuleForDraft(WorkflowRule $rule): WorkflowRule
     {
+        $relations = ['workflowVersion.workflow.requestType'];
+        if (Schema::hasTable('workflow_condition_groups')) {
+            $relations[] = 'conditionGroups';
+        }
+        if (Schema::hasColumn('workflow_versions', 'request_form_schema_version_id')) {
+            $relations[] = 'workflowVersion.requestFormSchemaVersion.fields.options';
+        }
+
         $version = WorkflowVersion::query()
             ->with('status')
             ->lockForUpdate()
@@ -188,7 +206,7 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
 
         return WorkflowRule::query()
             ->where('workflow_version_id', $version->id)
-            ->with(['workflowVersion.workflow.requestType'])
+            ->with($relations)
             ->lockForUpdate()
             ->findOrFail($rule->id);
     }
@@ -197,6 +215,32 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
         WorkflowRule $rule,
         array $data
     ): array {
+        $groupId = $this->conditionGroupId($rule, $data['condition_group_id'] ?? null);
+        $fieldKey = $data['field_key'] ?? '';
+        $schemaVersionId = $rule->workflowVersion?->request_form_schema_version_id;
+
+        if ($schemaVersionId !== null) {
+            $field = RequestFormField::query()
+                ->where('request_form_schema_version_id', $schemaVersionId)
+                ->where('field_key', $fieldKey)
+                ->with('schemaVersion')
+                ->first();
+
+            if (! $field || ! $this->operatorRegistry->operatorsForField($field)) {
+                throw ValidationException::withMessages([
+                    'field_key' => 'The selected field is not conditionable in this Workflow Version’s pinned Form Schema.',
+                ]);
+            }
+
+            $validated = $this->definitionValidator->validate($field, $data);
+            return [
+                'condition_group_id' => $groupId,
+                'request_form_field_id' => $field->id,
+                'field_key' => $field->field_key,
+                ...$validated,
+            ];
+        }
+
         $requestTypeName = $rule->workflowVersion?->workflow?->requestType?->type_name;
 
         if (!$requestTypeName) {
@@ -269,6 +313,9 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
         }
 
         return [
+            ...(Schema::hasColumn('workflow_rule_conditions', 'condition_group_id')
+                ? ['condition_group_id' => $groupId]
+                : []),
             'field_key' => $validated['field_key'],
             'operator' => $operator,
             'condition_value' => (string) $validated['condition_value'],
@@ -276,6 +323,31 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
                 ? (string) $validated['condition_value_to']
                 : null,
         ];
+    }
+
+    private function conditionGroupId(WorkflowRule $rule, mixed $submittedId): ?int
+    {
+        if (! Schema::hasTable('workflow_condition_groups')) {
+            return null;
+        }
+
+        $group = $submittedId === null
+            ? $rule->conditionGroups()->orderBy('group_order')->first()
+            : $rule->conditionGroups()->whereKey($submittedId)->first();
+
+        if (! $group && $submittedId === null) {
+            $group = $rule->conditionGroups()->create([
+                'group_order' => 1,
+            ]);
+        }
+
+        if (! $group) {
+            throw ValidationException::withMessages([
+                'condition_group_id' => 'Choose a Condition Group belonging to this rule.',
+            ]);
+        }
+
+        return (int) $group->id;
     }
 
     protected function normalizeConditionOrder(int $ruleId): void
@@ -286,9 +358,12 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
             ->lockForUpdate()
             ->get();
 
-        foreach ($conditions as $index => $condition) {
+        $offset = (int) $conditions->max('condition_order')
+            + $conditions->count()
+            + 1;
+        foreach ($conditions as $condition) {
             $condition->update([
-                'condition_order' => -((int) $condition->id),
+                'condition_order' => (int) $condition->condition_order + $offset,
             ]);
         }
 

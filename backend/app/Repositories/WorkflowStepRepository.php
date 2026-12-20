@@ -25,10 +25,18 @@ class WorkflowStepRepository extends BaseRepository implements WorkflowStepRepos
             $relations = [...$relations, 'eligibilityRole', 'eligibilityDepartment'];
         }
 
-        return $this->model->newQuery()
+        $query = $this->model->newQuery()
             ->with($relations)
-            ->where('workflow_version_id', $versionId)
-            ->orderBy('step_order')
-            ->get();
+            ->where('workflow_version_id', $versionId);
+
+        if (Schema::hasColumn('workflow_steps', 'route_step_order')) {
+            $query->with('approvalRoute')
+                ->orderBy('approval_route_id')
+                ->orderBy('route_step_order');
+        } else {
+            $query->orderBy('step_order');
+        }
+
+        return $query->get();
     }
 }

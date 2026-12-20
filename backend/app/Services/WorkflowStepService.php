@@ -4,12 +4,14 @@ namespace App\Services;
 
 use App\Contracts\WorkflowStepRepositoryInterface;
 use App\Contracts\WorkflowStepServiceInterface;
+use App\Models\ApprovalRoute;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class WorkflowStepService implements WorkflowStepServiceInterface
@@ -31,12 +33,20 @@ class WorkflowStepService implements WorkflowStepServiceInterface
     ): WorkflowStep {
         return DB::transaction(function () use ($version, $data, $actor, $ip) {
             $version = $this->lockDraftVersion($version);
+            $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
 
-            $step = $this->stepRepository->create([
+            $stepData = [
                 ...$data,
                 'workflow_version_id' => $version->id,
                 'step_order' => (int) $version->steps()->max('step_order') + 1,
-            ]);
+            ];
+            unset($stepData['approval_route_id']);
+            if ($route) {
+                $stepData['approval_route_id'] = $route->id;
+                $stepData['route_step_order'] = (int) $route->steps()->max('route_step_order') + 1;
+            }
+
+            $step = $this->stepRepository->create($stepData);
 
             $this->writeAuditLog($actor, 'WORKFLOW_STEP_CREATED', $step, $ip);
 
@@ -64,13 +74,20 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 ->lockForUpdate()
                 ->findOrFail($step->id);
 
+            $routeScoped = Schema::hasColumn('workflow_steps', 'route_step_order')
+                && $step->approval_route_id !== null;
+            $orderColumn = $routeScoped ? 'route_step_order' : 'step_order';
             $neighborQuery = $version->steps()
+                ->when($routeScoped, fn ($query) => $query->where(
+                    'approval_route_id',
+                    $step->approval_route_id
+                ))
                 ->where(
-                    'step_order',
+                    $orderColumn,
                     $direction === 'up' ? '<' : '>',
-                    $step->step_order
+                    $step->{$orderColumn}
                 )
-                ->orderBy('step_order', $direction === 'up' ? 'desc' : 'asc');
+                ->orderBy($orderColumn, $direction === 'up' ? 'desc' : 'asc');
 
             $neighbor = $neighborQuery->lockForUpdate()->first();
 
@@ -78,13 +95,18 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 return;
             }
 
-            $stepOrder = (int) $step->step_order;
-            $neighborOrder = (int) $neighbor->step_order;
-            $temporaryOrder = (int) $version->steps()->min('step_order') - 1;
+            $stepOrder = (int) $step->{$orderColumn};
+            $neighborOrder = (int) $neighbor->{$orderColumn};
+            $temporaryOrder = (int) $version->steps()
+                ->when($routeScoped, fn ($query) => $query->where(
+                    'approval_route_id',
+                    $step->approval_route_id
+                ))
+                ->max($orderColumn) + 1;
 
-            $step->update(['step_order' => $temporaryOrder]);
-            $neighbor->update(['step_order' => $stepOrder]);
-            $step->update(['step_order' => $neighborOrder]);
+            $step->update([$orderColumn => $temporaryOrder]);
+            $neighbor->update([$orderColumn => $stepOrder]);
+            $step->update([$orderColumn => $neighborOrder]);
 
             $this->writeAuditLog($actor, 'WORKFLOW_STEP_REORDERED', $step, $ip);
         });
@@ -104,7 +126,23 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 ->lockForUpdate()
                 ->findOrFail($step->id);
 
+            $oldRouteId = $step->approval_route_id;
+            $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
+            unset($data['approval_route_id']);
+
+            if ($route && (int) $route->id !== (int) $oldRouteId) {
+                $data['approval_route_id'] = $route->id;
+                $data['route_step_order'] = (int) $route->steps()->max('route_step_order') + 1;
+            } elseif ($route) {
+                $data['approval_route_id'] = $route->id;
+                unset($data['route_step_order']);
+            }
+
             $this->stepRepository->update($step, $data);
+
+            if ($oldRouteId && $route && (int) $oldRouteId !== (int) $route->id) {
+                $this->normalizeRouteStepOrder((int) $oldRouteId);
+            }
 
             $this->writeAuditLog($actor, 'WORKFLOW_STEP_UPDATED', $step, $ip);
 
@@ -140,6 +178,7 @@ class WorkflowStepService implements WorkflowStepServiceInterface
 
             $stepName = $step->step_name;
             $stepId = $step->id;
+            $routeId = $step->approval_route_id;
 
             $this->stepRepository->delete($step);
 
@@ -154,6 +193,9 @@ class WorkflowStepService implements WorkflowStepServiceInterface
             ]);
 
             $this->normalizeStepOrder($version);
+            if ($routeId) {
+                $this->normalizeRouteStepOrder((int) $routeId);
+            }
         });
     }
 
@@ -186,6 +228,47 @@ class WorkflowStepService implements WorkflowStepServiceInterface
         foreach ($steps->values() as $index => $step) {
             $step->update(['step_order' => $index + 1]);
         }
+    }
+
+    private function normalizeRouteStepOrder(int $routeId): void
+    {
+        $steps = WorkflowStep::query()
+            ->where('approval_route_id', $routeId)
+            ->orderBy('route_step_order')
+            ->get();
+
+        $offset = (int) $steps->max('route_step_order') + $steps->count() + 1;
+        foreach ($steps as $step) {
+            $step->update([
+                'route_step_order' => (int) $step->route_step_order + $offset,
+            ]);
+        }
+
+        foreach ($steps->values() as $index => $step) {
+            $step->update(['route_step_order' => $index + 1]);
+        }
+    }
+
+    private function resolveRoute(
+        WorkflowVersion $version,
+        mixed $routeId
+    ): ?ApprovalRoute {
+        if (! Schema::hasTable('approval_routes')) {
+            return null;
+        }
+
+        $query = $version->approvalRoutes()->where('is_active', true);
+        $route = $routeId === null
+            ? $query->where('is_default', true)->first()
+            : $query->whereKey($routeId)->first();
+
+        if (! $route) {
+            throw ValidationException::withMessages([
+                'approval_route_id' => 'Choose an active Approval Route belonging to this Workflow Version.',
+            ]);
+        }
+
+        return $route;
     }
 
     private function writeAuditLog(

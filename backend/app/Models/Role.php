@@ -47,6 +47,11 @@ class Role extends Model
         return $this->hasMany(WorkflowStep::class, 'assigned_role_id');
     }
 
+    public function officerResponsibilities(): HasMany
+    {
+        return $this->hasMany(OfficerResponsibility::class, 'officer_role_id');
+    }
+
     public function approvalActions(): HasMany
     {
         return $this->hasMany(ApprovalAction::class, 'selected_role_id');

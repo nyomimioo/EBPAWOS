@@ -4,9 +4,8 @@
     $selectedValue = old('condition_value', $condition->condition_value ?? '');
     $selectedValueTo = old('condition_value_to', $condition->condition_value_to ?? '');
 
-    $fieldTypes = collect($fields)->mapWithKeys(fn ($field, $key) => [
-        $key => $field['type'],
-    ])->all();
+    $fieldTypes = $fields;
+    $selectedGroupId = old('condition_group_id', $condition->condition_group_id ?? $selectedGroup?->id ?? '');
 @endphp
 
 <div class="space-y-5">
@@ -41,6 +40,25 @@
         @enderror
     </div>
 
+    @if($groups->isNotEmpty())
+    <div>
+        <label for="condition_group_id" class="mb-2 block text-sm font-semibold text-slate-700">
+            Condition Group <span class="text-red-500">*</span>
+        </label>
+        <select id="condition_group_id" name="condition_group_id" required
+            class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+            @foreach($groups as $group)
+            <option value="{{ $group->id }}" @selected((string) $selectedGroupId === (string) $group->id)>
+                Alternative {{ $group->group_order }} — AND conditions
+            </option>
+            @endforeach
+        </select>
+        @error('condition_group_id')
+        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+        @enderror
+    </div>
+    @endif
+
     <div>
         <label for="operator" class="mb-2 block text-sm font-semibold text-slate-700">
             Operator <span class="text-red-500">*</span>
@@ -57,13 +75,16 @@
     </div>
 
     <div>
-        <label for="condition_value" class="mb-2 block text-sm font-semibold text-slate-700">
+        <label for="condition_value_input" class="mb-2 block text-sm font-semibold text-slate-700">
             Condition Value <span class="text-red-500">*</span>
         </label>
 
-        <input id="condition_value" name="condition_value"
+        <input id="condition_value_input" name="condition_value"
             value="{{ $selectedValue }}" required maxlength="255"
             class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+        <select id="condition_value_select" name="condition_value" disabled
+            class="hidden w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+        </select>
 
         @error('condition_value')
         <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
@@ -86,8 +107,8 @@
 
     <div class="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3">
         <p class="text-xs leading-5 text-[#285CA3]">
-            <strong>Condition logic:</strong> All conditions configured under this rule must match.
-            Use BETWEEN to specify an inclusive range with a first and second value.
+            <strong>Condition logic:</strong>             All conditions in this group use AND logic. Alternative groups use OR logic.
+            BETWEEN uses inclusive boundaries; text comparisons are case-insensitive.
         </p>
     </div>
 </div>
@@ -99,14 +120,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const fieldSelect = document.getElementById('field_key');
     const operatorSelect = document.getElementById('operator');
-    const valueInput = document.getElementById('condition_value');
+    const valueInput = document.getElementById('condition_value_input');
+    const valueSelect = document.getElementById('condition_value_select');
     const valueToInput = document.getElementById('condition_value_to');
     const valueToWrapper = document.getElementById('condition-value-to-wrapper');
 
     const oldOperator = @json($selectedOperator);
+    const oldValue = @json($selectedValue);
 
     function updateValueInputType() {
-        const fieldType = fields[fieldSelect.value] || 'string';
+        const field = fields[fieldSelect.value] || {};
+        const fieldType = field.type || 'string';
+        const rawType = field.field_type || fieldType;
 
         const inputTypes = {
             string: 'text',
@@ -116,8 +141,33 @@ document.addEventListener('DOMContentLoaded', function () {
             time: 'time'
         };
 
+        const useSelect = rawType === 'select' || rawType === 'checkbox';
+        valueInput.disabled = useSelect;
+        valueInput.required = !useSelect;
+        valueSelect.disabled = !useSelect;
+        valueSelect.required = useSelect;
+        valueInput.classList.toggle('hidden', useSelect);
+        valueSelect.classList.toggle('hidden', !useSelect);
         valueInput.type = inputTypes[fieldType] || 'text';
         valueToInput.type = inputTypes[fieldType] || 'text';
+        valueSelect.innerHTML = '';
+        if (useSelect) {
+            const empty = document.createElement('option');
+            empty.value = '';
+            empty.textContent = 'Select a value';
+            valueSelect.appendChild(empty);
+
+            const options = rawType === 'checkbox'
+                ? [{value: 'true', label: 'True'}, {value: 'false', label: 'False'}]
+                : (field.options || []);
+            options.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.value;
+                option.textContent = item.label;
+                option.selected = String(item.value) === String(oldValue);
+                valueSelect.appendChild(option);
+            });
+        }
 
         if (fieldType === 'integer') {
             valueInput.step = '1';

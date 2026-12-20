@@ -127,6 +127,50 @@ class WorkflowVersionPublishingLifecycleTest extends TestCase
         );
     }
 
+    public function test_stale_active_publication_blocks_publishing_without_partial_changes(): void
+    {
+        $this->createPublicationTable();
+        [$workflow, $version, $ruleSetId, $requestTypeId] = $this->createWorkflow(
+            'Leave Request',
+            'Stale Publication Workflow'
+        );
+        $conflictingDraft = $this->createVersion($workflow->id, 2, $ruleSetId);
+        DB::table('workflow_publications')->insert([
+            'request_type_id' => $requestTypeId,
+            'workflow_id' => $workflow->id,
+            'workflow_version_id' => $conflictingDraft->id,
+            'published_by' => 1,
+            'published_at' => now(),
+            'superseded_at' => null,
+        ]);
+
+        try {
+            $this->versionService()->publishVersion($version, $this->actor());
+            $this->fail('A stale active publication must block a competing publish.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString(
+                'active publication',
+                strtolower(implode(' ', $exception->errors()['version']))
+            );
+        }
+
+        $this->assertSame('DRAFT', $version->fresh()->status->value_code);
+        $this->assertSame('DRAFT', $conflictingDraft->fresh()->status->value_code);
+        $this->assertNull(
+            DB::table('workflow_rule_sets')
+                ->where('id', $ruleSetId)
+                ->value('default_workflow_version_id')
+        );
+        $this->assertSame(1, DB::table('workflow_publications')->count());
+        $this->assertNull(
+            DB::table('workflow_publications')->value('superseded_at')
+        );
+        $this->assertSame(
+            0,
+            DB::table('audit_logs')->where('action', 'PUBLISH')->count()
+        );
+    }
+
     public function test_failed_publishing_rolls_back_versions_default_and_publication_history(): void
     {
         $this->createPublicationTable();
@@ -392,6 +436,7 @@ class WorkflowVersionPublishingLifecycleTest extends TestCase
         Schema::create('roles', function (Blueprint $table): void {
             $table->increments('id');
             $table->string('role_name');
+            $table->boolean('is_active')->default(true);
         });
 
         Schema::create('role_user', function (Blueprint $table): void {
@@ -508,6 +553,32 @@ class WorkflowVersionPublishingLifecycleTest extends TestCase
                 $table->unsignedInteger('workflow_version_id')->nullable();
             });
         }
+    }
+
+    public function test_publishing_rejects_an_inactive_approver_role_without_partial_state(): void
+    {
+        [, $version, $ruleSetId] = $this->createWorkflow(
+            'Leave Request',
+            'Inactive Role Workflow'
+        );
+        DB::table('roles')->where('id', 1)->update(['is_active' => false]);
+
+        try {
+            $this->versionService()->publishVersion($version, $this->actor());
+            $this->fail('A workflow with an inactive approver role must not publish.');
+        } catch (ValidationException) {
+        }
+
+        $this->assertSame('DRAFT', $version->fresh()->status->value_code);
+        $this->assertNull(
+            DB::table('workflow_rule_sets')
+                ->where('id', $ruleSetId)
+                ->value('default_workflow_version_id')
+        );
+        $this->assertSame(
+            0,
+            DB::table('audit_logs')->where('action', 'PUBLISH')->count()
+        );
     }
 
     private function createPublicationTable(): void

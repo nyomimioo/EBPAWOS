@@ -6,11 +6,13 @@ use App\Http\Controllers\Web\AuditLogController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DepartmentController;
 use App\Http\Controllers\Web\DepartmentManagerAssignmentController;
+use App\Http\Controllers\Web\OfficerActingAssignmentController;
 use App\Http\Controllers\Web\NotificationController;
 use App\Http\Controllers\Web\PositionController;
 use App\Http\Controllers\Web\ProfileController;
 use App\Http\Controllers\Web\ReportsController;
 use App\Http\Controllers\Web\RequestController;
+use App\Http\Controllers\Web\RequestFormSchemaController;
 use App\Http\Controllers\Web\RequestTypeController;
 use App\Http\Controllers\Web\RoleContextController;
 use App\Http\Controllers\Web\RolePermissionController;
@@ -20,6 +22,8 @@ use App\Http\Controllers\Web\WorkflowVersionController;
 use App\Http\Controllers\Web\WorkflowStepController;
 use App\Http\Controllers\Web\WorkflowRuleController;
 use App\Http\Controllers\Web\WorkflowRuleConditionController;
+use App\Http\Controllers\Web\ApprovalRouteController;
+use App\Http\Controllers\Web\WorkflowExecutionController;
 use App\Http\Controllers\Web\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -58,10 +62,39 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
         ->middleware('can:requests.submit')
         ->name('requests.store');
 
+    Route::post('/requests/{employeeRequest}/resubmit', [RequestController::class, 'resubmit'])
+        ->whereNumber('employeeRequest')
+        ->middleware('can:requests.resubmit')
+        ->name('requests.resubmit');
+
     Route::get('/requests/{employeeRequest}', [RequestController::class, 'show'])
         ->whereNumber('employeeRequest')
         ->middleware('can:requests.view')
         ->name('requests.show');
+
+    Route::get('/tasks', [WorkflowExecutionController::class, 'index'])
+        ->middleware('can:approvals.view')
+        ->name('tasks.index');
+
+    Route::get('/tasks/{task}', [WorkflowExecutionController::class, 'show'])
+        ->whereNumber('task')
+        ->middleware('can:approvals.view')
+        ->name('tasks.show');
+
+    Route::post('/tasks/{task}/approve', [WorkflowExecutionController::class, 'approve'])
+        ->whereNumber('task')
+        ->middleware('can:approvals.approve')
+        ->name('tasks.approve');
+
+    Route::post('/tasks/{task}/reject', [WorkflowExecutionController::class, 'reject'])
+        ->whereNumber('task')
+        ->middleware('can:approvals.reject')
+        ->name('tasks.reject');
+
+    Route::post('/tasks/{task}/return', [WorkflowExecutionController::class, 'returnForCorrection'])
+        ->whereNumber('task')
+        ->middleware('can:approvals.return')
+        ->name('tasks.return');
 
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])
         ->middleware('can:notifications.mark-read')
@@ -240,11 +273,84 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('revoke');
         });
 
+    // Officer Acting Assignments
+    Route::prefix('officer-acting-assignments')
+        ->name('officer-acting-assignments.')
+        ->group(function () {
+            Route::get('/', [OfficerActingAssignmentController::class, 'index'])
+                ->middleware('can:officer-acting-assignments.view')
+                ->name('index');
+            Route::get('/create', [OfficerActingAssignmentController::class, 'create'])
+                ->middleware('can:officer-acting-assignments.create')
+                ->name('create');
+            Route::post('/', [OfficerActingAssignmentController::class, 'store'])
+                ->middleware('can:officer-acting-assignments.create')
+                ->name('store');
+            Route::get('/responsibilities', [OfficerActingAssignmentController::class, 'responsibilities'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('responsibilities');
+            Route::post('/responsibilities', [OfficerActingAssignmentController::class, 'saveResponsibilities'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('responsibilities.save');
+            Route::get('/{assignment}/history', [OfficerActingAssignmentController::class, 'history'])
+                ->middleware('can:officer-acting-assignments.history')
+                ->name('history');
+            Route::get('/{assignment}/notification', [OfficerActingAssignmentController::class, 'notification'])
+                ->name('notification');
+            Route::post('/{assignment}/revoke', [OfficerActingAssignmentController::class, 'revoke'])
+                ->middleware('can:officer-acting-assignments.revoke')
+                ->name('revoke');
+        });
+
     // Request Type Management
     Route::prefix('request-types')->name('request-types.')->group(function () {
         Route::get('/', [RequestTypeController::class, 'index'])
             ->middleware('can:request-types.view')
             ->name('index');
+
+        Route::get('/{requestType}/form-schemas', [RequestFormSchemaController::class, 'index'])
+            ->middleware('can:request-types.view')
+            ->name('form-schemas.index');
+
+        Route::post('/{requestType}/form-schemas', [RequestFormSchemaController::class, 'storeDraft'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.store');
+
+        Route::get('/{requestType}/form-schemas/{schemaVersion}', [RequestFormSchemaController::class, 'show'])
+            ->middleware('can:request-types.view')
+            ->name('form-schemas.show');
+
+        Route::get('/{requestType}/form-schemas/{schemaVersion}/preview', [RequestFormSchemaController::class, 'preview'])
+            ->middleware('can:request-types.view')
+            ->name('form-schemas.preview');
+
+        Route::post('/{requestType}/form-schemas/{schemaVersion}/publish', [RequestFormSchemaController::class, 'publish'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.publish');
+
+        Route::get('/{requestType}/form-schemas/{schemaVersion}/fields/create', [RequestFormSchemaController::class, 'createField'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.create');
+
+        Route::post('/{requestType}/form-schemas/{schemaVersion}/fields/reorder', [RequestFormSchemaController::class, 'reorderFields'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.reorder');
+
+        Route::post('/{requestType}/form-schemas/{schemaVersion}/fields', [RequestFormSchemaController::class, 'storeField'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.store');
+
+        Route::get('/{requestType}/form-schemas/{schemaVersion}/fields/{field}/edit', [RequestFormSchemaController::class, 'editField'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.edit');
+
+        Route::put('/{requestType}/form-schemas/{schemaVersion}/fields/{field}', [RequestFormSchemaController::class, 'updateField'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.update');
+
+        Route::delete('/{requestType}/form-schemas/{schemaVersion}/fields/{field}', [RequestFormSchemaController::class, 'destroyField'])
+            ->middleware('can:request-types.update')
+            ->name('form-schemas.fields.destroy');
 
         Route::get('/create', [RequestTypeController::class, 'create'])
             ->middleware('can:request-types.create')
@@ -337,6 +443,27 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
         });
 
     // Workflow Step Management
+    Route::prefix('/workflows/{workflow}/versions/{version}/approval-routes')
+        ->name('workflows.versions.routes.')
+        ->group(function () {
+            Route::get('/', [ApprovalRouteController::class, 'index'])
+                ->middleware('can:workflows.view')
+                ->name('index');
+
+            Route::post('/', [ApprovalRouteController::class, 'store'])
+                ->middleware('can:workflows.update')
+                ->name('store');
+
+            Route::patch('/{route}/default', [ApprovalRouteController::class, 'setDefault'])
+                ->middleware('can:workflows.update')
+                ->name('default');
+
+            Route::delete('/{route}', [ApprovalRouteController::class, 'destroy'])
+                ->middleware('can:workflows.update')
+                ->name('destroy');
+        });
+
+    // Workflow Step Management
     Route::prefix('/workflows/{workflow}/versions/{version}/steps')
         ->name('workflows.versions.steps.')
         ->group(function () {
@@ -415,6 +542,22 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
         });
 
     // Workflow Rule Condition Management
+    Route::prefix('/workflows/{workflow}/versions/{version}/rules/{rule}/groups')
+        ->name('workflows.versions.rules.groups.')
+        ->group(function () {
+            Route::post('/', [WorkflowRuleConditionController::class, 'storeGroup'])
+                ->middleware('can:workflows.update')
+                ->name('store');
+
+            Route::patch('/{group}/move', [WorkflowRuleConditionController::class, 'moveGroup'])
+                ->middleware('can:workflows.update')
+                ->name('move');
+
+            Route::delete('/{group}', [WorkflowRuleConditionController::class, 'destroyGroup'])
+                ->middleware('can:workflows.update')
+                ->name('destroy');
+        });
+
     Route::prefix('/workflows/{workflow}/versions/{version}/rules/{rule}/conditions')
         ->name('workflows.versions.rules.conditions.')
         ->group(function () {

@@ -9,6 +9,8 @@ class WorkflowRuleCondition extends Model
 {
     protected $fillable = [
         'workflow_rule_id',
+        'condition_group_id',
+        'request_form_field_id',
         'condition_order',
         'field_key',
         'operator',
@@ -26,5 +28,15 @@ class WorkflowRuleCondition extends Model
     public function workflowRule(): BelongsTo
     {
         return $this->belongsTo(WorkflowRule::class);
+    }
+
+    public function conditionGroup(): BelongsTo
+    {
+        return $this->belongsTo(WorkflowConditionGroup::class);
+    }
+
+    public function requestFormField(): BelongsTo
+    {
+        return $this->belongsTo(RequestFormField::class);
     }
 }

@@ -5,8 +5,11 @@ namespace App\Services;
 use App\Contracts\WorkflowVersionRepositoryInterface;
 use App\Contracts\WorkflowVersionServiceInterface;
 use App\Models\AuditLog;
+use App\Models\ApprovalRoute;
 use App\Models\Department;
 use App\Models\LookupValue;
+use App\Models\RequestFormField;
+use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
@@ -15,6 +18,7 @@ use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleCondition;
 use App\Models\WorkflowVersion;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
+use App\Support\Workflow\WorkflowConditionOperatorRegistry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -65,11 +69,22 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                 ->where('is_active', true)
                 ->value('id');
 
+            $sourceRelations = [
+                'steps',
+                'rules.conditions',
+            ];
+            if (Schema::hasTable('approval_routes')) {
+                $sourceRelations[] = 'approvalRoutes';
+            }
+            if (Schema::hasTable('workflow_condition_groups')) {
+                $sourceRelations[] = 'rules.conditionGroups.conditions';
+            }
+
             $sourceVersion = $publishedStatusId
                 ? WorkflowVersion::query()
                     ->where('workflow_id', $workflow->id)
                     ->where('status_id', $publishedStatusId)
-                    ->with(['steps', 'rules.conditions'])
+                    ->with($sourceRelations)
                     ->orderByDesc('version_number')
                     ->lockForUpdate()
                     ->first()
@@ -105,8 +120,50 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
 
             $version = $workflow->versions()->create($versionData);
 
+            $schemaConfiguration = [
+                Schema::hasTable('request_form_schemas'),
+                Schema::hasTable('request_form_schema_versions'),
+                Schema::hasTable('request_form_fields'),
+                Schema::hasTable('request_form_field_options'),
+                Schema::hasColumn('workflow_versions', 'request_form_schema_version_id'),
+            ];
+            $hasSchemaConfiguration = in_array(true, $schemaConfiguration, true);
+            if (
+                $hasSchemaConfiguration
+                && in_array(false, $schemaConfiguration, true)
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'The Form Schema Version configuration is incomplete; a Workflow Version cannot be created until the schema is reconciled.',
+                ]);
+            }
+
+            if ($hasSchemaConfiguration) {
+                $schemaVersions = RequestFormSchemaVersion::query()
+                    ->where('status', RequestFormSchemaVersion::STATUS_PUBLISHED)
+                    ->whereNotNull('published_at')
+                    ->where('published_at', '<=', now())
+                    ->whereHas('schema', function ($query) use ($workflow): void {
+                        $query->where('request_type_id', $workflow->request_type_id);
+                    })
+                    ->with('fields.options')
+                    ->orderByDesc('version_number')
+                    ->get();
+                $schemaValidator = app(RequestFormSchemaSubmissionValidator::class);
+                $schemaVersion = $schemaVersions->first(
+                    fn (RequestFormSchemaVersion $candidate): bool => $schemaValidator
+                        ->isUsable($candidate)
+                );
+
+                $version->request_form_schema_version_id = $schemaVersion?->id;
+                $version->save();
+            }
+
             if ($sourceVersion) {
                 $this->copyConfiguration($sourceVersion, $version, $actor);
+            }
+
+            if (Schema::hasTable('approval_routes') && $version->approvalRoutes()->doesntExist()) {
+                $this->createDefaultRoute($version);
             }
 
             AuditLog::create([
@@ -142,6 +199,41 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             'workflow_steps',
             'eligibility_department_id'
         );
+        $supportsRoutes = Schema::hasTable('approval_routes')
+            && Schema::hasColumn('workflow_steps', 'approval_route_id');
+        $supportsRouteOrder = Schema::hasColumn('workflow_steps', 'route_step_order');
+        $supportsRouteTargets = Schema::hasColumn(
+            'workflow_rules',
+            'target_approval_route_id'
+        );
+        $supportsConditionGroups = Schema::hasTable('workflow_condition_groups')
+            && Schema::hasColumn('workflow_rule_conditions', 'condition_group_id');
+        $supportsConditionFields = Schema::hasColumn(
+            'workflow_rule_conditions',
+            'request_form_field_id'
+        );
+        $routeIds = [];
+
+        if ($supportsRoutes) {
+            foreach ($source->approvalRoutes->sortBy('id') as $route) {
+                $copiedRoute = $target->approvalRoutes()->create([
+                    'route_key' => $route->route_key,
+                    'route_name' => $route->route_name,
+                    'is_default' => $route->is_default,
+                    'is_active' => $route->is_active,
+                ]);
+                $routeIds[(int) $route->id] = (int) $copiedRoute->id;
+            }
+        }
+
+        if ($supportsRoutes && $routeIds === []) {
+            $defaultRoute = $this->createDefaultRoute($target);
+            $routeIds[0] = (int) $defaultRoute->id;
+        }
+
+        $targetDefaultRoute = $supportsRoutes
+            ? $target->approvalRoutes()->where('is_default', true)->first()
+            : null;
 
         foreach ($source->steps->sortBy('step_order') as $step) {
             $stepData = [
@@ -158,6 +250,18 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
 
             if ($supportsEligibilityDepartment) {
                 $stepData['eligibility_department_id'] = $step->eligibility_department_id;
+            }
+
+            if ($supportsRoutes) {
+                $mappedRouteId = $routeIds[(int) $step->approval_route_id]
+                    ?? $routeIds[0]
+                    ?? $targetDefaultRoute?->id;
+                $stepData['approval_route_id'] = $mappedRouteId;
+            }
+
+            if ($supportsRouteOrder) {
+                $stepData['route_step_order'] = $step->route_step_order
+                    ?? $step->step_order;
             }
 
             $target->steps()->create($stepData);
@@ -185,18 +289,89 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                 $ruleData['target_workflow_version_id'] = $targetVersionId;
             }
 
+            if ($supportsRouteTargets) {
+                $ruleData['target_approval_route_id'] = $routeIds[
+                    (int) $rule->target_approval_route_id
+                ] ?? $targetDefaultRoute?->id;
+            }
+
             $copiedRule = $target->rules()->create($ruleData);
 
+            $groupIds = [];
+            if ($supportsConditionGroups) {
+                foreach ($rule->conditionGroups->sortBy('group_order') as $group) {
+                    $copiedGroup = $copiedRule->conditionGroups()->create([
+                        'group_order' => $group->group_order,
+                    ]);
+                    $groupIds[(int) $group->id] = (int) $copiedGroup->id;
+                }
+
+                if ($groupIds === [] && $rule->conditions->isNotEmpty()) {
+                    $group = $copiedRule->conditionGroups()->create([
+                        'group_order' => 1,
+                    ]);
+                    $groupIds[0] = (int) $group->id;
+                }
+            }
+
             foreach ($rule->conditions->sortBy('condition_order') as $condition) {
-                $copiedRule->conditions()->create([
+                $conditionData = [
                     'condition_order' => $condition->condition_order,
                     'field_key' => $condition->field_key,
                     'operator' => $condition->operator,
                     'condition_value' => $condition->condition_value,
                     'condition_value_to' => $condition->condition_value_to,
-                ]);
+                ];
+
+                if ($supportsConditionGroups) {
+                    $conditionData['condition_group_id'] = $groupIds[
+                        (int) $condition->condition_group_id
+                    ] ?? $groupIds[0] ?? null;
+                }
+
+                if ($supportsConditionFields) {
+                    $conditionData['request_form_field_id'] = $this->conditionFieldIdForVersion(
+                        $target,
+                        $condition->field_key
+                    );
+                }
+
+                $copiedRule->conditions()->create($conditionData);
             }
         }
+    }
+
+    private function conditionFieldIdForVersion(
+        WorkflowVersion $version,
+        string $fieldKey
+    ): ?int {
+        if (! $version->request_form_schema_version_id) {
+            return null;
+        }
+
+        $field = RequestFormField::query()
+            ->where('request_form_schema_version_id', $version->request_form_schema_version_id)
+            ->where('field_key', $fieldKey)
+            ->first();
+
+        if (
+            ! $field
+            || app(WorkflowConditionOperatorRegistry::class)->typeForField($field) === null
+        ) {
+            return null;
+        }
+
+        return (int) $field->id;
+    }
+
+    private function createDefaultRoute(WorkflowVersion $version): ApprovalRoute
+    {
+        return $version->approvalRoutes()->create([
+            'route_key' => 'default',
+            'route_name' => 'Default Route',
+            'is_default' => true,
+            'is_active' => true,
+        ]);
     }
 
     public function publishVersion(
@@ -364,6 +539,140 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             ]);
         }
 
+        $schemaConfiguration = [
+            Schema::hasTable('request_form_schemas'),
+            Schema::hasTable('request_form_schema_versions'),
+            Schema::hasTable('request_form_fields'),
+            Schema::hasTable('request_form_field_options'),
+            Schema::hasColumn('workflow_versions', 'request_form_schema_version_id'),
+        ];
+        $hasSchemaConfiguration = in_array(true, $schemaConfiguration, true);
+
+        if (
+            $hasSchemaConfiguration
+            && in_array(false, $schemaConfiguration, true)
+        ) {
+            throw ValidationException::withMessages([
+                'version' => 'The Form Schema Version configuration is incomplete; publishing is blocked until the schema is reconciled.',
+            ]);
+        }
+
+        if ($hasSchemaConfiguration) {
+            $schemaVersion = RequestFormSchemaVersion::query()
+                ->whereKey($version->request_form_schema_version_id)
+                ->where('status', RequestFormSchemaVersion::STATUS_PUBLISHED)
+                ->whereNotNull('published_at')
+                ->where('published_at', '<=', now())
+                ->whereHas('schema', fn ($query) => $query->where(
+                    'request_type_id',
+                    $requestType->id
+                ))
+                ->with('fields.options')
+                ->first();
+
+            if (
+                ! $schemaVersion
+                || ! app(RequestFormSchemaSubmissionValidator::class)->isUsable($schemaVersion)
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'Select a usable Published Form Schema Version belonging to this Request Type before publishing.',
+                ]);
+            }
+        }
+
+        $routeConfiguration = [
+            Schema::hasTable('approval_routes'),
+            Schema::hasTable('workflow_condition_groups'),
+            Schema::hasColumn('workflow_steps', 'approval_route_id'),
+            Schema::hasColumn('workflow_steps', 'route_step_order'),
+            Schema::hasColumn('workflow_rules', 'target_approval_route_id'),
+            Schema::hasColumn('workflow_rule_conditions', 'condition_group_id'),
+            Schema::hasColumn('workflow_rule_conditions', 'request_form_field_id'),
+        ];
+        $hasRouteConfiguration = Schema::hasTable('approval_routes')
+            || Schema::hasTable('workflow_condition_groups')
+            || Schema::hasColumn('workflow_rules', 'target_approval_route_id')
+            || Schema::hasColumn('workflow_rule_conditions', 'condition_group_id')
+            || Schema::hasColumn('workflow_rule_conditions', 'request_form_field_id');
+
+        if (
+            $hasRouteConfiguration
+            && in_array(false, $routeConfiguration, true)
+        ) {
+            throw ValidationException::withMessages([
+                'version' => 'The Approval Route configuration is incomplete; publishing is blocked until the schema is reconciled.',
+            ]);
+        }
+
+        $routes = collect();
+        if ($hasRouteConfiguration) {
+            $routes = $version->approvalRoutes()
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            $routeKeys = [];
+            foreach ($routes as $route) {
+                $routeKey = (string) $route->route_key;
+                $normalizedRouteKey = mb_strtolower($routeKey);
+                if (
+                    trim($routeKey) === ''
+                    || mb_strlen($routeKey) > 80
+                    || trim((string) $route->route_name) === ''
+                    || mb_strlen(trim((string) $route->route_name)) > 150
+                    || isset($routeKeys[$normalizedRouteKey])
+                ) {
+                    throw ValidationException::withMessages([
+                        'version' => 'Approval Route identities and names must be valid and unique within the Workflow Version.',
+                    ]);
+                }
+
+                $routeKeys[$normalizedRouteKey] = true;
+            }
+
+            $defaults = $routes->where('is_default', true);
+            if (
+                $routes->isEmpty()
+                || $defaults->count() !== 1
+                || ! $defaults->first()->is_active
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'Exactly one active default Approval Route is required before publishing.',
+                ]);
+            }
+
+            $routeIds = $routes->pluck('id')->all();
+            if (
+                DB::table('workflow_steps')
+                    ->whereIn('approval_route_id', $routeIds)
+                    ->where('workflow_version_id', '!=', $version->id)
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'An Approval Route is referenced by a Workflow Step from another Workflow Version.',
+                ]);
+            }
+
+            foreach ($routes->where('is_active', true) as $route) {
+                $routeSteps = $version->steps()
+                    ->where('approval_route_id', $route->id)
+                    ->orderBy('route_step_order')
+                    ->lockForUpdate()
+                    ->get();
+                if ($routeSteps->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'version' => "Active Approval Route [{$route->route_name}] must contain at least one Workflow Step.",
+                    ]);
+                }
+                foreach ($routeSteps as $index => $routeStep) {
+                    if ((int) $routeStep->route_step_order !== $index + 1) {
+                        throw ValidationException::withMessages([
+                            'version' => "Steps for Approval Route [{$route->route_name}] must be ordered continuously from 1.",
+                        ]);
+                    }
+                }
+            }
+        }
+
         $steps = $version->steps()
             ->orderBy('step_order')
             ->lockForUpdate()
@@ -386,8 +695,30 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                 ]);
             }
 
+            if (
+                Schema::hasTable('approval_routes')
+                && Schema::hasColumn('workflow_steps', 'approval_route_id')
+                && (
+                    $step->approval_route_id === null
+                    || ! $version->approvalRoutes()
+                        ->whereKey($step->approval_route_id)
+                        ->where('is_active', true)
+                        ->exists()
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => "Approval step {$step->step_order} must belong to an active route in this Workflow Version.",
+                ]);
+            }
+
             $hasRole = $step->assigned_role_id !== null
-                && Role::query()->whereKey($step->assigned_role_id)->exists();
+                && Role::query()
+                    ->when(
+                        Schema::hasColumn('roles', 'is_active'),
+                        fn ($query) => $query->where('is_active', true)
+                    )
+                    ->whereKey($step->assigned_role_id)
+                    ->exists();
             $hasUser = $step->assigned_user_id !== null
                 && User::query()->whereKey($step->assigned_user_id)->exists();
 
@@ -430,9 +761,23 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             }
         }
 
+        $ruleRelations = ['ruleSet', 'conditions'];
+        if (Schema::hasColumn('workflow_rule_conditions', 'request_form_field_id')) {
+            $ruleRelations[] = 'conditions.requestFormField.options';
+        }
+        if (Schema::hasTable('workflow_condition_groups')) {
+            $ruleRelations[] = 'conditionGroups.conditions';
+            if (Schema::hasColumn('workflow_rule_conditions', 'request_form_field_id')) {
+                $ruleRelations[] = 'conditionGroups.conditions.requestFormField.options';
+            }
+        }
+        if ($hasRouteConfiguration) {
+            $ruleRelations[] = 'targetApprovalRoute';
+        }
+
         $rules = WorkflowRule::query()
             ->where('workflow_version_id', $version->id)
-            ->with(['ruleSet', 'conditions'])
+            ->with($ruleRelations)
             ->orderBy('priority')
             ->lockForUpdate()
             ->get();
@@ -465,14 +810,92 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                 continue;
             }
 
-            if ($rule->conditions->isEmpty()) {
+            if (
+                $hasRouteConfiguration
+                && (
+                    ! $rule->targetApprovalRoute
+                    || (int) $rule->targetApprovalRoute->workflow_version_id !== (int) $version->id
+                    || ! $rule->targetApprovalRoute->is_active
+                )
+            ) {
                 throw ValidationException::withMessages([
-                    'version' => "Active rule [{$rule->rule_name}] must have at least one condition.",
+                    'version' => "Active rule [{$rule->rule_name}] must target an active Approval Route in this Workflow Version.",
                 ]);
             }
 
-            foreach ($rule->conditions as $condition) {
-                if (! $this->isValidRuleCondition($condition, $requestType->type_name, $fieldRegistry)) {
+            $groups = $hasRouteConfiguration
+                ? $rule->conditionGroups
+                : collect();
+            if ($hasRouteConfiguration) {
+                if ($groups->isEmpty()) {
+                    throw ValidationException::withMessages([
+                        'version' => "Active rule [{$rule->rule_name}] must have at least one Condition Group.",
+                    ]);
+                }
+
+                foreach ($groups->values() as $index => $group) {
+                    if (
+                        (int) $group->workflow_rule_id !== (int) $rule->id
+                        || (int) $group->group_order !== $index + 1
+                        || $group->conditions->isEmpty()
+                    ) {
+                        throw ValidationException::withMessages([
+                            'version' => "Condition Groups in active rule [{$rule->rule_name}] must belong to that rule, contain conditions, and use continuous ordering from 1.",
+                        ]);
+                    }
+
+                    foreach ($group->conditions as $condition) {
+                        if (
+                            (int) $condition->workflow_rule_id !== (int) $rule->id
+                            || (int) $condition->condition_group_id !== (int) $group->id
+                        ) {
+                            throw ValidationException::withMessages([
+                                'version' => "Active rule [{$rule->rule_name}] contains a condition linked to another rule or group.",
+                            ]);
+                        }
+                    }
+                }
+
+                $groupConditionIds = $groups
+                    ->flatMap(fn ($group) => $group->conditions)
+                    ->pluck('id')
+                    ->sort()
+                    ->values()
+                    ->all();
+                $ruleConditionIds = $rule->conditions
+                    ->pluck('id')
+                    ->sort()
+                    ->values()
+                    ->all();
+                if ($groupConditionIds !== $ruleConditionIds) {
+                    throw ValidationException::withMessages([
+                        'version' => "Every condition in active rule [{$rule->rule_name}] must belong to one of its Condition Groups.",
+                    ]);
+                }
+                $conditions = $groups->flatMap(fn ($group) => $group->conditions);
+            } else {
+                $conditions = $rule->conditions;
+            }
+
+            if ($conditions->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'version' => "Active rule [{$rule->rule_name}] must have at least one condition group.",
+                ]);
+            }
+
+            $orderedConditions = $rule->conditions
+                ->sortBy('condition_order')
+                ->values();
+            foreach ($orderedConditions as $index => $condition) {
+                if ((int) $condition->condition_order !== $index + 1) {
+                    throw ValidationException::withMessages([
+                        'version' => "Conditions in active rule [{$rule->rule_name}] must use continuous ordering from 1.",
+                    ]);
+                }
+            }
+
+            foreach ($conditions as $condition) {
+                if (! $this->isValidRuleCondition($condition, $version, $requestType->type_name, $fieldRegistry)) {
                     throw ValidationException::withMessages([
                         'version' => "Active rule [{$rule->rule_name}] contains an invalid condition.",
                     ]);
@@ -483,9 +906,34 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
 
     private function isValidRuleCondition(
         WorkflowRuleCondition $condition,
+        WorkflowVersion $version,
         string $requestTypeName,
         WorkflowConditionFieldRegistry $fieldRegistry
     ): bool {
+        if ($version->request_form_schema_version_id !== null) {
+            $field = $condition->requestFormField;
+            if (
+                ! $field
+                || (int) $field->request_form_schema_version_id
+                    !== (int) $version->request_form_schema_version_id
+                || $field->field_key !== $condition->field_key
+            ) {
+                return false;
+            }
+
+            try {
+                app(WorkflowConditionDefinitionValidator::class)->validate($field, [
+                    'operator' => $condition->operator,
+                    'condition_value' => $condition->condition_value,
+                    'condition_value_to' => $condition->condition_value_to,
+                ]);
+
+                return true;
+            } catch (ValidationException) {
+                return false;
+            }
+        }
+
         $field = $fieldRegistry->getField($requestTypeName, $condition->field_key);
 
         if (! $field) {
@@ -541,7 +989,8 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
         $second = (string) $condition->condition_value_to;
 
         return match ($field['type']) {
-            'integer', 'decimal' => (float) $first <= (float) $second,
+            'integer', 'decimal' => app(WorkflowConditionDefinitionValidator::class)
+                ->compareNumericValues($first, $second) <= 0,
             'date', 'time' => strcmp($first, $second) <= 0,
             default => true,
         };
