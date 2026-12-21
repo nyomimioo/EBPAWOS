@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Workflow\WorkflowApprovalAuthority;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -42,6 +43,12 @@ class RolePermissionService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            abort_if(
+                $actor->roles()->where('roles.id', $lockedRole->id)->exists(),
+                403,
+                'You cannot change permissions for a role assigned to your own account.'
+            );
+
             Gate::authorize('updatePermissions', $lockedRole);
 
             $permissionIds = collect($permissionIds)
@@ -70,6 +77,21 @@ class RolePermissionService
                 ->all();
 
             if ($lockedRole->role_name === 'System Administrator') {
+                $requestedPermissionNames = Permission::query()
+                    ->whereIn('id', $permissionIds)
+                    ->pluck('permission_name');
+
+                if ($requestedPermissionNames->contains(
+                    fn (string $permissionName): bool => ! WorkflowApprovalAuthority::mayReceivePermission(
+                        $lockedRole->role_name,
+                        $permissionName
+                    )
+                )) {
+                    throw ValidationException::withMessages([
+                        'permissions' => 'The System Administrator role cannot be granted approval permissions.',
+                    ]);
+                }
+
                 $protectedPermissions = Permission::query()
                     ->whereIn('permission_name', self::PROTECTED_ADMIN_PERMISSIONS)
                     ->get(['id', 'permission_name']);

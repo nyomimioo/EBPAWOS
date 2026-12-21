@@ -36,7 +36,7 @@ class SystemSettingController extends Controller
 
         return redirect()
             ->route('system-settings.edit')
-            ->with('success', 'Maximum Leave Duration updated successfully.');
+            ->with('success', $this->systemMessageText('MAXIMUM_LEAVE_DURATION_UPDATED'));
     }
 
     private function authorizeSystemAdministrator(

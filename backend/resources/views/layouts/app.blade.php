@@ -248,6 +248,13 @@
                             System Settings
                         </a>
                         @endif
+
+                        @if(auth()->user()->hasPermission('system-messages.view'))
+                        <a href="{{ route('system-messages.index') }}"
+                           class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('system-messages.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
+                            System Messages
+                        </a>
+                        @endif
                     </div>
                 </details>
 
@@ -333,6 +340,18 @@
                 </div>
 
                 <div class="flex shrink-0 items-center gap-2">
+                    @if(count($systemMessageLocales) > 1)
+                    <form method="POST" action="{{ route('locale.update') }}">
+                        @csrf
+                        <label class="sr-only" for="system-message-locale">Language</label>
+                        <select id="system-message-locale" name="locale" onchange="this.form.submit()"
+                            class="max-w-24 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700">
+                            @foreach($systemMessageLocales as $locale)
+                                <option value="{{ $locale }}" @selected($selectedSystemMessageLocale === $locale)>{{ $locale }}</option>
+                            @endforeach
+                        </select>
+                    </form>
+                    @endif
                     <div class="hidden text-right sm:block">
                         <p class="text-xs font-semibold text-slate-800">
                             {{ auth()->user()->name }}
@@ -352,23 +371,7 @@
             {{-- Page Content --}}
             <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5 lg:p-6">
 
-                @if (session('success'))
-                <div class="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-                    {{ session('success') }}
-                </div>
-                @endif
-
-                @if (session('password_success'))
-                <div class="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-                    {{ session('password_success') }}
-                </div>
-                @endif
-
-                @if (session('error'))
-                <div class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-                    {{ session('error') }}
-                </div>
-                @endif
+                <x-system-messages.flash />
 
                 @yield('content')
 

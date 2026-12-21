@@ -255,44 +255,6 @@ class WorkflowConditionFieldRegistry
         ],
     ];
 
-    private const OPERATORS = [
-        'string' => [
-            'EQUALS' => 'Equals',
-            'NOT_EQUALS' => 'Does Not Equal',
-            'CONTAINS' => 'Contains',
-        ],
-
-        'integer' => [
-            'EQUALS' => 'Equals',
-            'NOT_EQUALS' => 'Does Not Equal',
-            'GREATER_THAN' => 'Greater Than',
-            'LESS_THAN' => 'Less Than',
-            'BETWEEN' => 'Between',
-        ],
-
-        'decimal' => [
-            'EQUALS' => 'Equals',
-            'NOT_EQUALS' => 'Does Not Equal',
-            'GREATER_THAN' => 'Greater Than',
-            'LESS_THAN' => 'Less Than',
-            'BETWEEN' => 'Between',
-        ],
-
-        'date' => [
-            'EQUALS' => 'Equals',
-            'BEFORE' => 'Before',
-            'AFTER' => 'After',
-            'BETWEEN' => 'Between',
-        ],
-
-        'time' => [
-            'EQUALS' => 'Equals',
-            'BEFORE' => 'Before',
-            'AFTER' => 'After',
-            'BETWEEN' => 'Between',
-        ],
-    ];
-
     public function getRequestTypes(): array
     {
         return array_keys(self::FIELDS);
@@ -312,7 +274,7 @@ class WorkflowConditionFieldRegistry
 
     public function getOperatorsForType(string $type): array
     {
-        return self::OPERATORS[$type] ?? [];
+        return WorkflowConditionOperatorRegistry::operatorsForType($type);
     }
 
     public function getOperatorsForField(

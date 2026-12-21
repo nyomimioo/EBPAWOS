@@ -12,12 +12,28 @@ use Illuminate\Support\Collection;
 class NotificationService implements NotificationServiceInterface
 {
     public function __construct(
-        private NotificationRepositoryInterface $notificationRepository
+        private NotificationRepositoryInterface $notificationRepository,
+        private SystemMessageService $systemMessages
     ) {}
 
     public function getNotificationsForUser(int $userId, array $filters = []): LengthAwarePaginator
     {
-        return $this->notificationRepository->searchForUser($userId, $filters);
+        $notifications = $this->notificationRepository->searchForUser($userId, $filters);
+        $notifications->getCollection()->each(function (Notification $notification): void {
+            $message = $notification->systemMessage;
+            if (! $message) {
+                return;
+            }
+
+            $resolved = $this->systemMessages->getMessageByCode(
+                $message->message_code,
+                $notification->message_parameters ?? []
+            );
+            $notification->setAttribute('title', $resolved->title);
+            $notification->setAttribute('message', $resolved->message);
+        });
+
+        return $notifications;
     }
 
     public function getNotificationTypes(): Collection
@@ -46,7 +62,9 @@ class NotificationService implements NotificationServiceInterface
         string $title,
         string $message,
         ?string $relatedType = null,
-        ?int $relatedId = null
+        ?int $relatedId = null,
+        ?int $systemMessageId = null,
+        array $messageParameters = []
     ): Notification {
         return $this->notificationRepository->createForUser(
             $recipient,
@@ -54,7 +72,31 @@ class NotificationService implements NotificationServiceInterface
             $title,
             $message,
             $relatedType,
-            $relatedId
+            $relatedId,
+            $systemMessageId,
+            $messageParameters
+        );
+    }
+
+    public function createForUserWithSystemMessage(
+        User $recipient,
+        string $typeCode,
+        string $messageCode,
+        array $parameters = [],
+        ?string $relatedType = null,
+        ?int $relatedId = null
+    ): Notification {
+        $resolved = $this->systemMessages->getMessageByCode($messageCode, $parameters);
+
+        return $this->notificationRepository->createForUser(
+            $recipient,
+            $typeCode,
+            $resolved->title ?? '',
+            $resolved->message,
+            $relatedType,
+            $relatedId,
+            $resolved->id,
+            $parameters
         );
     }
 }

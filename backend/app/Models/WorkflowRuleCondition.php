@@ -16,12 +16,14 @@ class WorkflowRuleCondition extends Model
         'operator',
         'condition_value',
         'condition_value_to',
+        'condition_values',
     ];
 
     protected function casts(): array
     {
         return [
             'condition_order' => 'integer',
+            'condition_values' => 'array',
         ];
     }
 

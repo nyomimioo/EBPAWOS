@@ -58,6 +58,23 @@ class StoreRequestSubmissionRequest extends FormRequest
             'user_id' => ['prohibited'],
             'department_id' => ['prohibited'],
             'attachments' => ['prohibited'],
+            'workflow_id' => ['prohibited'],
+            'workflow_version_id' => ['prohibited'],
+            'version_id' => ['prohibited'],
+            'workflow_instance_id' => ['prohibited'],
+            'workflow_rule_set_id' => ['prohibited'],
+            'workflow_rule_id' => ['prohibited'],
+            'target_workflow_version_id' => ['prohibited'],
+            'approval_route_id' => ['prohibited'],
+            'target_approval_route_id' => ['prohibited'],
+            'route_id' => ['prohibited'],
+            'workflow_step_id' => ['prohibited'],
+            'approver_id' => ['prohibited'],
+            'approver_ids' => ['prohibited'],
+            'assigned_to' => ['prohibited'],
+            'assigned_user_id' => ['prohibited'],
+            'assigned_role_id' => ['prohibited'],
+            'assignee_id' => ['prohibited'],
         ];
         foreach ([
             'schema_id',
@@ -92,6 +109,16 @@ class StoreRequestSubmissionRequest extends FormRequest
                     $validator->errors()->add(
                         'request_type_id',
                         'This Request Type does not have a usable Published request form. Contact an administrator.'
+                    );
+
+                    return;
+                }
+
+                if (! app(WorkflowReleaseResolver::class)
+                    ->isReadyForNewSubmissions($requestType)) {
+                    $validator->errors()->add(
+                        'request_type_id',
+                        'This Request Type does not have a usable active Published approval route.'
                     );
 
                     return;

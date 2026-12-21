@@ -256,6 +256,12 @@ class RequestFormSchemaService
                 ]);
             }
 
+            $dateInputFieldKeys = $fields
+                ->filter(fn (RequestFormField $field): bool =>
+                    $field->source === 'INPUT' && $field->field_type === 'date'
+                )
+                ->pluck('field_key')
+                ->all();
             $fieldKeys = [];
             foreach ($fields as $field) {
                 if (isset($fieldKeys[$field->field_key])) {
@@ -284,10 +290,17 @@ class RequestFormSchemaService
 
                 if (
                     $normalized['source'] === 'COMPUTED'
-                    && ! $this->calculatorRegistry->supports($normalized['calculator_key'])
+                    && (
+                        ! $this->calculatorRegistry->supports($normalized['calculator_key'])
+                        || ! $this->calculatorRegistry->configurationIsValid(
+                            $normalized['calculator_key'],
+                            $normalized['validation_config'] ?? [],
+                            $dateInputFieldKeys
+                        )
+                    )
                 ) {
                     throw ValidationException::withMessages([
-                        'fields' => "Computed field {$field->field_key} references an unavailable calculator.",
+                        'fields' => "Computed field {$field->field_key} has an unavailable calculator or invalid Date field configuration.",
                     ]);
                 }
             }
@@ -370,9 +383,25 @@ class RequestFormSchemaService
                     'calculator_key' => 'A computed field requires a valid calculator key; executable expressions are not accepted.',
                 ]);
             }
-            if ($isRequired || $config !== [] || $options !== []) {
+            $validComputedConfig = $calculatorKey === ComputedFieldCalculatorRegistry::DATE_DURATION_DAYS
+                && $fieldType === 'integer'
+                && array_diff(array_keys($config), ['start_field', 'end_field']) === []
+                && count($config) === 2
+                && is_string($config['start_field'] ?? null)
+                && is_string($config['end_field'] ?? null)
+                && preg_match('/\A[a-z][a-z0-9_]{0,79}\z/', $config['start_field'])
+                && preg_match('/\A[a-z][a-z0-9_]{0,79}\z/', $config['end_field'])
+                && $config['start_field'] !== $config['end_field'];
+
+            if (
+                $isRequired
+                || $options !== []
+                || ($config !== [] && ! $validComputedConfig)
+                || ($calculatorKey === ComputedFieldCalculatorRegistry::DATE_DURATION_DAYS
+                    && ! $validComputedConfig)
+            ) {
                 throw ValidationException::withMessages([
-                    'source' => 'Computed fields cannot be required and cannot define input validation or options.',
+                    'source' => 'Computed fields cannot be required or define options. Date duration fields require two distinct Date input field keys.',
                 ]);
             }
         } else {
@@ -385,7 +414,7 @@ class RequestFormSchemaService
         foreach ($options as $index => $option) {
             if (! is_array($option)) {
                 throw ValidationException::withMessages([
-                    "options.$index" => 'Each dropdown option must include a value and label.',
+                    "options.$index" => 'Each choice option must include a value and label.',
                 ]);
             }
 
@@ -438,14 +467,15 @@ class RequestFormSchemaService
             ]);
         }
 
-        if ($fieldType === 'select' && $options === []) {
+        $isChoiceField = in_array($fieldType, ['select', 'radio'], true);
+        if ($isChoiceField && $options === []) {
             throw ValidationException::withMessages([
-                'options' => 'Add at least one option to a dropdown field.',
+                'options' => 'Add at least one option to a choice field.',
             ]);
         }
-        if ($fieldType !== 'select' && $options !== []) {
+        if (! $isChoiceField && $options !== []) {
             throw ValidationException::withMessages([
-                'options' => 'Only dropdown fields can have options.',
+                'options' => 'Only dropdown and radio fields can have options.',
             ]);
         }
 

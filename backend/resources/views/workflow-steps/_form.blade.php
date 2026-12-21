@@ -1,5 +1,11 @@
 @php
     $step = $step ?? null;
+    $selectedRouteId = old(
+        'approval_route_id',
+        ($selectedRoute ?? null)?->id
+            ?? $step?->approval_route_id
+            ?? $routes->firstWhere('is_default', true)?->id
+    );
 @endphp
 
 <div>
@@ -10,7 +16,7 @@
         class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
         <option value="">Select route</option>
         @foreach($routes as $route)
-            <option value="{{ $route->id }}" @selected((string) old('approval_route_id', $step?->approval_route_id ?? $routes->firstWhere('is_default', true)?->id) === (string) $route->id)>
+            <option value="{{ $route->id }}" @selected((string) $selectedRouteId === (string) $route->id)>
                 {{ $route->route_name }}{{ $route->is_default ? ' (Default)' : '' }}
             </option>
         @endforeach

@@ -59,6 +59,6 @@ class RolePermissionController extends Controller
 
         return redirect()
             ->route('roles.permissions.edit', $role)
-            ->with('success', 'Role permissions updated successfully.');
+            ->with('success', $this->systemMessageText('ROLE_PERMISSIONS_UPDATED'));
     }
 }

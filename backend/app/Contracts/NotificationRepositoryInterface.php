@@ -25,6 +25,8 @@ interface NotificationRepositoryInterface
         string $title,
         string $message,
         ?string $relatedType = null,
-        ?int $relatedId = null
+        ?int $relatedId = null,
+        ?int $systemMessageId = null,
+        array $messageParameters = []
     ): Notification;
 }

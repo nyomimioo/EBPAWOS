@@ -112,6 +112,7 @@
                         'date' => 'date',
                         'time' => 'time',
                         'integer', 'decimal' => 'number',
+                        'email' => 'email',
                         default => 'text',
                     };
                     $errorKey = 'request_data.'.$key;
@@ -120,7 +121,7 @@
                     $displayValue = is_scalar($oldValue) ? (string) $oldValue : '';
                 @endphp
                 <div>
-                    <label for="{{ $inputId }}" class="mb-1 block text-sm font-semibold text-slate-700">
+                    <label @if($field['field_type'] !== 'radio') for="{{ $inputId }}" @endif id="{{ $inputId }}_label" class="mb-1 block text-sm font-semibold text-slate-700">
                         {{ $field['label'] }}@if($field['is_required'])<span class="ml-1 text-red-600" aria-hidden="true">*</span>@endif
                     </label>
                     @if($field['field_type'] === 'textarea')
@@ -142,6 +143,20 @@
                         </option>
                         @endforeach
                     </select>
+                    @elseif($field['field_type'] === 'radio')
+                    <div role="group" aria-labelledby="{{ $inputId }}_label" class="space-y-2">
+                        @foreach($field['options'] as $option)
+                        <label for="{{ $inputId }}_{{ $loop->index }}" class="flex items-center gap-2 text-sm text-slate-700">
+                            <input id="{{ $inputId }}_{{ $loop->index }}" name="request_data[{{ $key }}]" type="radio"
+                                value="{{ $option['value'] }}"
+                                @if($field['is_required']) required @endif
+                                @checked($displayValue === (string) $option['value'])
+                                aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
+                                class="h-4 w-4 border-slate-300 text-[#285CA3] focus:ring-[#285CA3]">
+                            {{ $option['label'] }}
+                        </label>
+                        @endforeach
+                    </div>
                     @elseif($field['field_type'] === 'checkbox')
                     <input type="hidden" name="request_data[{{ $key }}]" value="0">
                     <input id="{{ $inputId }}" name="request_data[{{ $key }}]" type="checkbox" value="1"

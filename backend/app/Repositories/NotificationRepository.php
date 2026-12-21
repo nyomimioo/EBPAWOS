@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Contracts\NotificationRepositoryInterface;
+use App\Filters\NotificationFilter;
 use App\Models\LookupValue;
 use App\Models\Notification;
 use App\Models\User;
@@ -17,29 +18,11 @@ class NotificationRepository implements NotificationRepositoryInterface
 
     public function searchForUser(int $userId, array $filters = []): LengthAwarePaginator
     {
-        $search = trim($filters['search'] ?? '');
-        $notificationTypeId = $filters['notification_type_id'] ?? null;
-        $status = $filters['status'] ?? null;
-
-        return $this->model->newQuery()
+        $query = $this->model->newQuery()
             ->where('user_id', $userId)
-            ->with('notificationType')
-            ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('title', 'like', "%{$search}%")
-                        ->orWhere('message', 'like', "%{$search}%");
-                });
-            })
-            ->when(
-                $notificationTypeId !== null && $notificationTypeId !== '',
-                fn ($query) => $query->where('notification_type_id', $notificationTypeId)
-            )
-            ->when($status === 'read', fn ($query) => $query->whereNotNull('read_at'))
-            ->when($status === 'unread', fn ($query) => $query->whereNull('read_at'))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
+            ->with(['notificationType', 'systemMessage']);
+
+        return (new NotificationFilter)->paginate($query, $filters);
     }
 
     public function getNotificationTypes(): Collection
@@ -106,7 +89,9 @@ class NotificationRepository implements NotificationRepositoryInterface
         string $title,
         string $message,
         ?string $relatedType = null,
-        ?int $relatedId = null
+        ?int $relatedId = null,
+        ?int $systemMessageId = null,
+        array $messageParameters = []
     ): Notification {
         $notificationType = LookupValue::query()
             ->where('value_code', $typeCode)
@@ -119,6 +104,8 @@ class NotificationRepository implements NotificationRepositoryInterface
 
         return $recipient->notifications()->create([
             'notification_type_id' => $notificationType->id,
+            'system_message_id' => $systemMessageId,
+            'message_parameters' => $messageParameters ?: null,
             'title' => $title,
             'message' => $message,
             'related_type' => $relatedType,

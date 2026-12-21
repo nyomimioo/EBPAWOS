@@ -80,10 +80,12 @@
                 <p class="mt-1 text-sm font-medium text-slate-800">{{ $employee->employee_number ?: 'Not available' }}</p>
             </div>
 
+            @if($canViewPersonalInformation)
             <div>
                 <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Personal Email</p>
                 <p class="mt-1 break-all text-sm text-slate-700">{{ $employee->personal_email ?: 'Not available' }}</p>
             </div>
+            @endif
 
             <div>
                 <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Phone Number</p>
@@ -95,10 +97,12 @@
                 <p class="mt-1 text-sm text-slate-700">{{ $employee->date_of_birth?->format('d M Y') ?? 'Not provided' }}</p>
             </div>
 
+            @if($canViewPersonalInformation)
             <div>
                 <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Gender</p>
                 <p class="mt-1 text-sm text-slate-700">{{ $employee->gender?->label ?? 'Not provided' }}</p>
             </div>
+            @endif
         </div>
     </div>
 
@@ -185,6 +189,7 @@
     </div>
 
     {{-- Confirmed Address Only --}}
+    @if($canViewPersonalInformation)
     <div class="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div class="border-b border-slate-200 px-5 py-4">
             <h2 class="font-semibold text-[#142D4E]">Confirmed Address</h2>
@@ -225,6 +230,7 @@
             @endif
         </div>
     </div>
+    @endif
 
 </div>
 @endsection

@@ -10,6 +10,7 @@ use App\Models\RequestType;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowVersion;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +24,11 @@ class WorkflowService implements WorkflowServiceInterface
     public function getWorkflows(string $search = ''): Collection
     {
         return $this->workflowRepository->search($search);
+    }
+
+    public function filterWorkflows(array $filters = []): LengthAwarePaginator
+    {
+        return $this->workflowRepository->filter($filters);
     }
 
     public function createWorkflow(

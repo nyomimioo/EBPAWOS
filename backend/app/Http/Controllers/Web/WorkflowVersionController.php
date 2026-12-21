@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Contracts\WorkflowVersionServiceInterface;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Workflow\PinWorkflowFormSchemaRequest;
 use App\Models\Workflow;
 use App\Models\WorkflowVersion;
 use Illuminate\Http\RedirectResponse;
@@ -20,11 +21,14 @@ class WorkflowVersionController extends Controller
     {
         $this->authorize('workflows.view');
         $versions = $this->workflowVersionService->getVersions($workflow->id);
-        $versions->load('requestFormSchemaVersion');
+        $versions->load('requestFormSchemaVersion.schema');
+        $versions->loadCount('instances');
 
         return view('workflow-versions.index', [
             'workflow' => $workflow->load('requestType', 'status'),
             'versions' => $versions,
+            'formSchemaVersions' => $this->workflowVersionService
+                ->availableFormSchemaVersions($workflow),
         ]);
     }
 
@@ -40,7 +44,27 @@ class WorkflowVersionController extends Controller
 
         return redirect()
             ->route('workflows.versions.index', $workflow)
-            ->with('success', 'Workflow version created successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_VERSION_CREATED'));
+    }
+
+    public function pinFormSchema(
+        PinWorkflowFormSchemaRequest $request,
+        Workflow $workflow,
+        WorkflowVersion $version
+    ): RedirectResponse {
+        abort_unless($version->workflow_id === $workflow->id, 404);
+
+        $this->workflowVersionService->pinFormSchemaVersion(
+            $workflow,
+            $version,
+            (int) $request->validated('request_form_schema_version_id'),
+            $request->user(),
+            $request->ip()
+        );
+
+        return redirect()
+            ->route('workflows.versions.index', $workflow)
+            ->with('success', $this->systemMessageText('WORKFLOW_FORM_SCHEMA_PINNED'));
     }
 
     public function publish(
@@ -63,6 +87,6 @@ class WorkflowVersionController extends Controller
 
         return redirect()
             ->route('workflows.versions.index', $workflow)
-            ->with('success', 'Workflow version published successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_VERSION_PUBLISHED'));
     }
 }

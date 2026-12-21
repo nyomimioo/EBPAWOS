@@ -13,74 +13,46 @@
         </p>
     </div>
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <form method="GET" action="{{ route('notifications.index') }}" class="space-y-4">
-            <div>
-                <label for="search" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                    Search
-                </label>
-                <input
-                    id="search"
-                    type="search"
-                    name="search"
-                    value="{{ $filters['search'] }}"
-                    maxlength="255"
-                    placeholder="Search notification title or message..."
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-            </div>
-
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                    <label for="notification_type_id" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Notification Type
-                    </label>
-                    <select
-                        id="notification_type_id"
-                        name="notification_type_id"
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                        <option value="">All Types</option>
-                        @foreach($notificationTypes as $notificationType)
-                        <option
-                            value="{{ $notificationType->id }}"
-                            @selected((string) $filters['notification_type_id'] === (string) $notificationType->id)>
-                            {{ $notificationType->label }}
-                        </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div>
-                    <label for="status" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Read Status
-                    </label>
-                    <select
-                        id="status"
-                        name="status"
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                        <option value="">All Statuses</option>
-                        <option value="unread" @selected($filters['status'] === 'unread')>Unread</option>
-                        <option value="read" @selected($filters['status'] === 'read')>Read</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center">
-                <button
-                    type="submit"
-                    class="inline-flex items-center justify-center rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
-                    Apply Filters
-                </button>
-
-                @if(collect($filters)->contains(fn ($value) => $value !== ''))
-                <a
-                    href="{{ route('notifications.index') }}"
-                    class="rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-600 transition hover:bg-slate-50">
-                    Clear Filters
-                </a>
-                @endif
-            </div>
-        </form>
-    </div>
+    <x-filters.form action="{{ route('notifications.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+        <x-filters.search
+            :value="$filters['search']"
+            placeholder="Search notification title or message..." />
+        <x-filters.select
+            name="notification_type_id"
+            label="Notification Type"
+            all-label="All Types"
+            :options="$notificationTypes"
+            :value="$filters['notification_type_id']" />
+        <x-filters.select
+            name="status"
+            label="Read Status"
+            all-label="All Statuses"
+            :options="[['id' => 'unread', 'label' => 'Unread'], ['id' => 'read', 'label' => 'Read']]"
+            :value="$filters['status']" />
+        <x-filters.date-range
+            :from="$filters['date_from']"
+            :to="$filters['date_to']" />
+        <x-filters.select
+            name="sort_by"
+            label="Sort By"
+            all-label="Default Sort"
+            :options="[['id' => 'created_at', 'label' => 'Created'], ['id' => 'title', 'label' => 'Title']]"
+            :value="$filters['sort_by']" />
+        <x-filters.select
+            name="sort_direction"
+            label="Direction"
+            all-label="Default Direction"
+            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
+            :value="$filters['sort_direction']" />
+        <x-filters.page-size :value="$filters['per_page']" />
+        <div class="flex items-end gap-2">
+            <x-filters.apply>Apply Filters</x-filters.apply>
+            <x-filters.reset
+                href="{{ route('notifications.index') }}"
+                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
+        </div>
+    </x-filters.form>
+    <x-filters.active :filters="$activeFilterLabels" />
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div class="flex flex-col justify-between gap-2 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center">

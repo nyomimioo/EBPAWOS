@@ -31,61 +31,67 @@
         @endif
     </div>
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <form method="GET" action="{{ route('users.index') }}" class="flex flex-col gap-3 lg:flex-row">
-            <div class="relative flex-1">
-                <svg class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="7" />
-                    <path stroke-linecap="round" d="m16 16 4 4" />
-                </svg>
-                <input type="text" name="search" value="{{ $search }}"
-                    placeholder="Search employee number, name, or email..."
-                    class="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-            </div>
-
-            <select name="department_id"
-                class="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                <option value="">All Departments</option>
-                @foreach($departments as $department)
-                <option value="{{ $department->id }}" @selected((string) $departmentId === (string) $department->id)>
-                    {{ $department->department_name }}
-                </option>
-                @endforeach
-            </select>
-
-            <select id="position-filter" name="position_id"
-                class="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                <option value="">All Positions</option>
-                @foreach($positions as $position)
-                <option value="{{ $position->id }}" data-department-id="{{ $position->department_id }}" @selected((string) $positionId === (string) $position->id)>
-                    {{ $position->position_name }} — {{ $position->department?->department_name ?? 'Unavailable' }}
-                </option>
-                @endforeach
-            </select>
-
-            <select name="account_status_id"
-                class="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                <option value="">All Account Statuses</option>
-                @foreach($accountStatuses as $status)
-                <option value="{{ $status->id }}" @selected((string) $accountStatusId === (string) $status->id)>
-                    {{ $status->label }}
-                </option>
-                @endforeach
-            </select>
-
-            <button type="submit"
-                class="rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
-                Search
-            </button>
-
-            @if($search !== '' || $departmentId !== null || $positionId !== null || $accountStatusId !== null)
-            <a href="{{ route('users.index') }}"
-                class="rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-600 transition hover:bg-slate-50">
-                Clear
-            </a>
-            @endif
-        </form>
-    </div>
+    <x-filters.form action="{{ route('users.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+        <x-filters.search
+            :value="$search"
+            placeholder="Search employee number, name, or company email..." />
+        <x-filters.select
+            name="department_id"
+            label="Department"
+            all-label="All Departments"
+            option-label="department_name"
+            :options="$departments"
+            :value="$departmentId" />
+        <x-filters.select
+            id="position-filter"
+            name="position_id"
+            label="Position"
+            all-label="All Positions"
+            option-label="position_name"
+            option-department-id="department_id"
+            :options="$positions"
+            :value="$positionId" />
+        <x-filters.select
+            name="account_status_id"
+            label="Account Status"
+            all-label="All Account Statuses"
+            :options="$accountStatuses"
+            :value="$accountStatusId" />
+        <x-filters.select
+            name="onboarding_status_id"
+            label="Onboarding Status"
+            all-label="All Onboarding Statuses"
+            :options="$onboardingStatuses"
+            :value="$validated['onboarding_status_id'] ?? ''" />
+        <x-filters.date-range
+            :from="$validated['date_from'] ?? ''"
+            :to="$validated['date_to'] ?? ''" />
+        <x-filters.select
+            name="sort_by"
+            label="Sort By"
+            all-label="Default Sort"
+            :options="[
+                ['id' => 'employee_number', 'label' => 'Employee Number'],
+                ['id' => 'name', 'label' => 'Name'],
+                ['id' => 'company_email', 'label' => 'Company Email'],
+                ['id' => 'created_at', 'label' => 'Date Added'],
+            ]"
+            :value="$validated['sort_by'] ?? ''" />
+        <x-filters.select
+            name="sort_direction"
+            label="Direction"
+            all-label="Default Direction"
+            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
+            :value="$validated['sort_direction'] ?? ''" />
+        <x-filters.page-size :value="$validated['per_page'] ?? 15" />
+        <div class="flex items-end gap-2">
+            <x-filters.apply>Apply</x-filters.apply>
+            <x-filters.reset
+                href="{{ route('users.index') }}"
+                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
+        </div>
+    </x-filters.form>
+    <x-filters.active :filters="$activeFilterLabels" />
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
@@ -126,9 +132,11 @@
 
                         <td class="px-5 py-4">
                             <div class="text-slate-700">{{ $user->company_email ?: 'Not recorded' }}</div>
+                            @if($user->can_view_personal_information)
                             <div class="mt-1 text-xs text-slate-500">
                                 Personal: {{ $user->personal_email ?: 'Not available' }}
                             </div>
+                            @endif
                         </td>
 
                         <td class="px-5 py-4 text-slate-600">

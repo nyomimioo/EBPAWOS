@@ -7,8 +7,10 @@ use App\Contracts\WorkflowStepServiceInterface;
 use App\Models\ApprovalRoute;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Models\Role;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowVersion;
+use App\Support\Workflow\WorkflowApprovalAuthority;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -33,6 +35,7 @@ class WorkflowStepService implements WorkflowStepServiceInterface
     ): WorkflowStep {
         return DB::transaction(function () use ($version, $data, $actor, $ip) {
             $version = $this->lockDraftVersion($version);
+            $this->ensureApproverRoleAllowed($data);
             $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
 
             $stepData = [
@@ -126,6 +129,7 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 ->lockForUpdate()
                 ->findOrFail($step->id);
 
+            $this->ensureApproverRoleAllowed($data, $step);
             $oldRouteId = $step->approval_route_id;
             $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
             unset($data['approval_route_id']);
@@ -211,8 +215,37 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 'workflow_step' => 'Only Draft workflow versions can be modified.',
             ]);
         }
+        if (
+            Schema::hasTable('workflow_instances')
+            && $version->instances()->exists()
+        ) {
+            throw ValidationException::withMessages([
+                'workflow_step' => 'A Workflow Version used by a submitted request is configuration-locked.',
+            ]);
+        }
 
         return $version;
+    }
+
+    private function ensureApproverRoleAllowed(array $data, ?WorkflowStep $step = null): void
+    {
+        $assigneeType = $data['assignee_type'] ?? $step?->assignee_type;
+        $roleIdKey = $assigneeType === 'USER'
+            ? 'eligibility_role_id'
+            : 'assigned_role_id';
+        $existingRoleId = $roleIdKey === 'eligibility_role_id'
+            ? $step?->eligibility_role_id
+            : $step?->assigned_role_id;
+        $roleId = array_key_exists($roleIdKey, $data)
+            ? $data[$roleIdKey]
+            : $existingRoleId;
+        $role = $roleId !== null ? Role::query()->find($roleId) : null;
+
+        if ($role && ! WorkflowApprovalAuthority::mayActInRole($role->role_name)) {
+            throw ValidationException::withMessages([
+                $roleIdKey => 'The System Administrator role cannot be configured as a workflow approver.',
+            ]);
+        }
     }
 
     private function normalizeStepOrder(WorkflowVersion $version): void

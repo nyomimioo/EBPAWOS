@@ -160,10 +160,23 @@
                         </td>
 
                         <td class="px-5 py-4 text-slate-600">
-                            @if($condition->operator === 'BETWEEN')
+                            @if(in_array($condition->operator, ['IN', 'NOT_IN'], true))
+                                @php
+                                    $values = collect($condition->condition_values ?? []);
+                                    $options = $condition->requestFormField?->options ?? collect();
+                                    $fieldType = $condition->requestFormField?->field_type;
+                                @endphp
+                                {{ $values->map(fn ($value) => $fieldType === 'checkbox'
+                                    ? ($value === 'true' ? 'Selected' : 'Not Selected')
+                                    : ($options->firstWhere('option_value', $value)?->label ?? $value))->implode(', ') }}
+                            @elseif(in_array($condition->operator, ['IS_EMPTY', 'IS_NOT_EMPTY', 'IS_SELECTED', 'IS_NOT_SELECTED', 'IS_TRUE', 'IS_FALSE'], true))
+                                <span class="text-slate-400">No comparison value</span>
+                            @elseif($condition->operator === 'BETWEEN')
                                 <span>{{ $condition->condition_value }}</span>
                                 <span class="mx-1 text-slate-400">to</span>
                                 <span>{{ $condition->condition_value_to }}</span>
+                            @elseif(in_array($condition->requestFormField?->field_type, ['select', 'radio'], true))
+                                {{ $condition->requestFormField?->options->firstWhere('option_value', $condition->condition_value)?->label ?? $condition->condition_value }}
                             @else
                                 {{ $condition->condition_value }}
                             @endif

@@ -46,7 +46,7 @@ class ApprovalRouteController extends Controller
         );
 
         return redirect()->route('workflows.versions.routes.index', [$workflow, $version])
-            ->with('success', 'Approval Route created.');
+            ->with('success', $this->systemMessageText('APPROVAL_ROUTE_CREATED'));
     }
 
     public function setDefault(
@@ -67,7 +67,7 @@ class ApprovalRouteController extends Controller
         );
 
         return redirect()->route('workflows.versions.routes.index', [$workflow, $version])
-            ->with('success', 'Default Approval Route updated.');
+            ->with('success', $this->systemMessageText('DEFAULT_APPROVAL_ROUTE_UPDATED'));
     }
 
     public function destroy(
@@ -88,7 +88,7 @@ class ApprovalRouteController extends Controller
         );
 
         return redirect()->route('workflows.versions.routes.index', [$workflow, $version])
-            ->with('success', 'Approval Route deleted.');
+            ->with('success', $this->systemMessageText('APPROVAL_ROUTE_DELETED'));
     }
 
     private function ensureVersionBelongsToWorkflow(

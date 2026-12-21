@@ -10,10 +10,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class RequestFormSchemaManagementTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     private User $administrator;
 
     protected function setUp(): void
@@ -30,6 +33,7 @@ class RequestFormSchemaManagementTest extends TestCase
         DB::statement('PRAGMA foreign_keys = ON');
 
         $this->createTestSchema();
+        $this->createSystemMessageFixtures();
         $this->administrator = $this->makeUser([
             'request-types.view',
             'request-types.update',
@@ -137,10 +141,95 @@ class RequestFormSchemaManagementTest extends TestCase
         $this->assertSame(0, $version->fields()->count());
     }
 
-    public function test_migration_declares_explicit_short_index_names(): void
+    public function test_dropdown_and_radio_options_persist_and_schema_can_be_published(): void
+    {
+        $requestType = $this->createRequestType('Travel Request');
+        $version = $this->createDraft($requestType);
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'summary',
+            'label' => 'Summary',
+        ]))->assertRedirect();
+        $this->post(route('request-types.form-schemas.publish', [$requestType, $version]))
+            ->assertRedirect();
+
+        for ($versionNumber = 2; $versionNumber <= 6; $versionNumber++) {
+            $version = $this->createDraft($requestType);
+            $this->assertSame($versionNumber, $version->version_number);
+            $this->post(route('request-types.form-schemas.publish', [$requestType, $version]))
+                ->assertRedirect();
+        }
+
+        $version = $this->createDraft($requestType);
+        $this->assertSame(7, $version->version_number);
+
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'travel_type',
+            'label' => 'Travel Type',
+            'field_type' => 'select',
+            'is_required' => '1',
+            'is_conditionable' => '1',
+            'options' => [
+                ['value' => 'domestic', 'label' => 'Domestic'],
+                ['value' => 'international', 'label' => 'International'],
+                ['value' => 'other', 'label' => 'Other'],
+            ],
+        ]))->assertRedirect();
+
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'travel_class',
+            'label' => 'Travel Class',
+            'field_type' => 'radio',
+            'is_required' => '1',
+            'is_conditionable' => '1',
+            'options' => [
+                ['value' => 'standard', 'label' => 'Standard'],
+                ['value' => 'flexible', 'label' => 'Flexible'],
+            ],
+        ]))->assertRedirect();
+
+        $travelType = $version->fields()
+            ->where('field_key', 'travel_type')
+            ->with('options')
+            ->firstOrFail();
+        $travelClass = $version->fields()
+            ->where('field_key', 'travel_class')
+            ->with('options')
+            ->firstOrFail();
+
+        $this->assertSame(
+            ['domestic', 'international', 'other'],
+            $travelType->options->pluck('option_value')->all()
+        );
+        $this->assertSame(
+            ['Domestic', 'International', 'Other'],
+            $travelType->options->pluck('label')->all()
+        );
+        $this->assertSame(
+            ['standard', 'flexible'],
+            $travelClass->options->pluck('option_value')->all()
+        );
+
+        $this->post(route('request-types.form-schemas.publish', [$requestType, $version]))
+            ->assertRedirect(route('request-types.form-schemas.show', [$requestType, $version]));
+
+        $this->assertSame('PUBLISHED', $version->fresh()->status);
+        $this->assertSame(
+            ['domestic', 'international', 'other'],
+            $travelType->fresh()->options->pluck('option_value')->all()
+        );
+        $this->assertSame(
+            ['standard', 'flexible'],
+            $travelClass->fresh()->options->pluck('option_value')->all()
+        );
+    }
+
+    public function test_form_schema_migration_recovery_declares_explicit_short_index_names(): void
     {
         $migration = file_get_contents(database_path(
             'migrations/2026_12_20_080000_create_request_form_schema_tables.php'
+        ));
+        $recovery = file_get_contents(app_path(
+            'Support/Database/RequestFormSchemaMigrationRecovery.php'
         ));
         $indexNames = [
             'rfs_request_type_uq',
@@ -152,9 +241,10 @@ class RequestFormSchemaManagementTest extends TestCase
             'rffo_field_order_uq',
         ];
 
+        $this->assertStringContainsString('RequestFormSchemaMigrationRecovery', $migration);
         foreach ($indexNames as $indexName) {
             $this->assertLessThanOrEqual(64, strlen($indexName), $indexName);
-            $this->assertStringContainsString("'{$indexName}'", $migration);
+            $this->assertStringContainsString("'{$indexName}'", $recovery);
         }
     }
 

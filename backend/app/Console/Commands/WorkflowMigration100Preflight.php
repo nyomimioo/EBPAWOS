@@ -3,11 +3,20 @@
 namespace App\Console\Commands;
 
 use App\Models\RequestFormSchemaVersion;
+use App\Models\Department;
+use App\Models\RequestType;
+use App\Models\User;
+use App\Models\Workflow;
+use App\Models\WorkflowVersion;
 use App\Services\RequestFormSchemaSubmissionValidator;
+use App\Services\WorkflowStepAssigneeResolver;
+use App\Services\WorkflowVersionService;
+use App\Support\Workflow\WorkflowMigration100PreflightPlanner;
 use App\Support\Workflow\WorkflowMigration100RecoveryPlanner;
 use Illuminate\Console\Command;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class WorkflowMigration100Preflight extends Command
@@ -35,6 +44,10 @@ class WorkflowMigration100Preflight extends Command
                 ['localhost', '127.0.0.1', '::1'],
                 true
             )
+            || ! empty($config['url'])
+            || ! empty($config['read'])
+            || ! empty($config['write'])
+            || ! empty($config['unix_socket'])
             || app()->environment('production')
         ) {
             $this->components->error(
@@ -51,6 +64,18 @@ class WorkflowMigration100Preflight extends Command
             return self::FAILURE;
         }
 
+        $previousDefault = DB::getDefaultConnection();
+        DB::setDefaultConnection(self::CONNECTION);
+
+        try {
+            return $this->runReadOnlyAudit($connection);
+        } finally {
+            DB::setDefaultConnection($previousDefault);
+        }
+    }
+
+    private function runReadOnlyAudit(Connection $connection): int
+    {
         try {
             $this->assertPrerequisites($connection);
         } catch (RuntimeException $exception) {
@@ -62,17 +87,11 @@ class WorkflowMigration100Preflight extends Command
         $planner = new WorkflowMigration100RecoveryPlanner;
         $schemaVersions = $this->schemaVersionRows($connection);
         $workflowVersions = $this->workflowVersionRows($connection);
-        $ruleSetVersionIds = $connection->table('workflow_rule_sets')
-            ->where('is_active', true)
-            ->whereNotNull('default_workflow_version_id')
-            ->pluck('default_workflow_version_id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
         $versionPinColumnExists = $connection->getSchemaBuilder()
             ->hasColumn('workflow_versions', 'request_form_schema_version_id');
 
         $versionRows = [];
-        $activeIneligible = [];
+        $pinDecisions = [];
         foreach ($workflowVersions as $version) {
             $requests = $connection->table('workflow_instances as instances')
                 ->leftJoin('requests', 'requests.id', '=', 'instances.request_id')
@@ -97,41 +116,23 @@ class WorkflowMigration100Preflight extends Command
                 ? (int) $version->request_form_schema_version_id
                 : null;
             $decision = $planner->schemaPinDecision(
-                (int) $version->request_type_id,
+                $version->request_type_id === null ? null : (int) $version->request_type_id,
                 $existingPin,
                 $requests,
                 $schemaVersions
             );
-
-            $active = $version->version_status === 'PUBLISHED'
-                && $version->workflow_status === 'ACTIVE'
-                && (bool) $version->request_type_active
-                && in_array((int) $version->id, $ruleSetVersionIds, true);
-
-            $usable = $decision['safe']
-                && $this->schemaIsUsable((int) $decision['schema_version_id']);
-            if ($active && ! $usable) {
-                $activeIneligible[] = [
-                    $version->id,
-                    $version->request_type_id,
-                    $decision['safe'] ? 'schema_not_usable' : $decision['reason'],
-                ];
-            }
+            $pinDecisions[(int) $version->id] = $decision;
 
             $versionRows[] = [
                 $version->id,
                 $version->request_type_id,
                 $decision['safe'] ? (string) $decision['schema_version_id'] : 'UNPINNED',
-                $active ? 'YES' : 'NO',
-                $usable ? 'YES' : 'NO',
-                $decision['safe'] && ! $usable
-                    ? 'schema_not_usable'
-                    : $decision['reason'],
+                $decision['reason'],
             ];
         }
 
         $this->table(
-            ['Workflow Version', 'Request Type', 'Safe Pin', 'Active Release', 'Usable', 'Reason'],
+            ['Workflow Version', 'Request Type', 'Proposed Pin', 'Pin Decision'],
             $versionRows
         );
 
@@ -139,18 +140,590 @@ class WorkflowMigration100Preflight extends Command
         $this->reportRouteConflicts($connection, $planner, $workflowVersions);
         $this->reportConditionGroupConflicts($connection, $planner);
 
-        if ($activeIneligible !== []) {
-            $this->components->error('Active Workflow Versions that would be ineligible for new submissions:');
-            $this->table(['Workflow Version', 'Request Type', 'Reason'], $activeIneligible);
+        $readinessRows = $this->activeWorkflowReadiness(
+            $connection,
+            $pinDecisions,
+            $schemaVersions
+        );
+        if ($readinessRows !== []) {
+            $this->table(
+                ['Workflow', 'Request Type', 'Workflow Version', 'Classification', 'Reasons'],
+                $readinessRows
+            );
+        }
 
+        if (array_filter(
+            $readinessRows,
+            static fn (array $row): bool => $row[3] !== 'ELIGIBLE FOR NEW SUBMISSIONS'
+        ) !== []) {
+            $this->components->error(
+                'One or more Active Workflows are blocked or require a data audit; do not treat this preflight as deployment approval.'
+            );
             return self::FAILURE;
         }
 
         $this->components->info(
-            'Preflight completed with read-only SELECTs. Review every UNPINNED version and reported conflict before applying Migration 100.'
+            'Preflight completed with read-only queries and publication validation. Review every reported pin decision and conflict before deployment.'
         );
 
         return self::SUCCESS;
+    }
+
+    private function activeWorkflowReadiness(
+        Connection $connection,
+        array $pinDecisions,
+        array $schemaVersions
+    ): array {
+        $planner = new WorkflowMigration100PreflightPlanner;
+        $routeSchemaReady = $this->routeSchemaIsComplete($connection);
+        $departmentSchema = $connection->getSchemaBuilder();
+        $activeDepartments = $departmentSchema->hasTable('departments')
+            && $departmentSchema->hasColumn('departments', 'id')
+            && $departmentSchema->hasColumn('departments', 'is_active')
+            ? Department::on(self::CONNECTION)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->get()
+            : collect();
+        $activeWorkflows = $connection->table('workflows as workflows')
+            ->leftJoin('request_types as request_types', 'request_types.id', '=', 'workflows.request_type_id')
+            ->join('lookup_values as workflow_status', 'workflow_status.id', '=', 'workflows.status_id')
+            ->join('lookup_categories as workflow_category', function ($join): void {
+                $join->on('workflow_category.id', '=', 'workflow_status.category_id')
+                    ->where('workflow_category.category_code', '=', 'WORKFLOW_STATUS');
+            })
+            ->where('workflow_status.value_code', 'ACTIVE')
+            ->orderBy('workflows.id')
+            ->get([
+                'workflows.id',
+                'workflows.workflow_name',
+                'workflows.request_type_id',
+                'request_types.is_active as request_type_active',
+            ]);
+
+        $rows = [];
+        foreach ($activeWorkflows as $activeWorkflow) {
+            $findings = [];
+            $addFinding = static function (string $category, string $reason) use (&$findings): void {
+                $findings[] = ['category' => $category, 'reason' => $reason];
+            };
+
+            if (! $activeWorkflow->request_type_active) {
+                $addFinding(
+                    'invalid_workflow_version',
+                    'The Active Workflow belongs to an inactive Request Type.'
+                );
+            }
+
+            $requestType = RequestType::on(self::CONNECTION)
+                ->find($activeWorkflow->request_type_id);
+            $workflow = Workflow::on(self::CONNECTION)
+                ->with('status.category')
+                ->find($activeWorkflow->id);
+            if (! $requestType || ! $workflow) {
+                $addFinding(
+                    'invalid_workflow_version',
+                    'The Workflow or Request Type record is missing.'
+                );
+                $rows[] = $this->readinessRow($activeWorkflow, null, $planner, $findings);
+                continue;
+            }
+
+            $ruleSets = $connection->table('workflow_rule_sets')
+                ->where('request_type_id', $requestType->id)
+                ->orderBy('id')
+                ->get();
+            $activeRuleSets = $ruleSets->where('is_active', true)->values();
+            if (
+                $activeRuleSets->count() !== 1
+                || $activeRuleSets->first()->default_workflow_version_id === null
+            ) {
+                $addFinding(
+                    'invalid_workflow_version',
+                    'Exactly one active Rule Set with a default Workflow Version is required for the Request Type.'
+                );
+                $rows[] = $this->readinessRow($activeWorkflow, null, $planner, $findings);
+                continue;
+            }
+
+            $pointedVersionIds = $ruleSets
+                ->pluck('default_workflow_version_id')
+                ->filter()
+                ->unique()
+                ->values();
+            $pointedVersions = $pointedVersionIds->isEmpty()
+                ? collect()
+                : $connection->table('workflow_versions')
+                    ->whereIn('id', $pointedVersionIds)
+                    ->get(['id', 'workflow_id'])
+                    ->keyBy('id');
+            foreach ($ruleSets as $ruleSet) {
+                if ($ruleSet->default_workflow_version_id === null) {
+                    continue;
+                }
+                $pointedVersion = $pointedVersions->get($ruleSet->default_workflow_version_id);
+                if (
+                    ! $pointedVersion
+                    || (int) $pointedVersion->workflow_id !== (int) $workflow->id
+                ) {
+                    $addFinding(
+                        'invalid_workflow_version',
+                        "Rule Set {$ruleSet->id} points to a missing Workflow Version or another Workflow."
+                    );
+                }
+            }
+
+            $defaultVersionId = (int) $activeRuleSets->first()->default_workflow_version_id;
+            $version = WorkflowVersion::on(self::CONNECTION)
+                ->with(['status.category', 'workflow.status.category'])
+                ->find($defaultVersionId);
+            if (
+                ! $version
+                || (int) $version->workflow_id !== (int) $workflow->id
+                || (int) $version->workflow?->request_type_id !== (int) $requestType->id
+                || $version->status?->value_code !== 'PUBLISHED'
+                || $version->status?->category?->category_code !== 'WORKFLOW_VERSION_STATUS'
+                || $version->workflow?->status?->value_code !== 'ACTIVE'
+                || $version->workflow?->status?->category?->category_code !== 'WORKFLOW_STATUS'
+            ) {
+                $addFinding(
+                    'invalid_workflow_version',
+                    'The Rule Set default does not resolve to a Published Workflow Version belonging to this Active Workflow and Request Type.'
+                );
+                $rows[] = $this->readinessRow(
+                    $activeWorkflow,
+                    $version,
+                    $planner,
+                    $findings
+                );
+                continue;
+            }
+
+            $publishedCount = $connection->table('workflow_versions as versions')
+                ->join('lookup_values as version_status', 'version_status.id', '=', 'versions.status_id')
+                ->join('lookup_categories as version_category', function ($join): void {
+                    $join->on('version_category.id', '=', 'version_status.category_id')
+                        ->where('version_category.category_code', '=', 'WORKFLOW_VERSION_STATUS');
+                })
+                ->where('versions.workflow_id', $workflow->id)
+                ->where('version_status.value_code', 'PUBLISHED')
+                ->count();
+            $otherPublishedWorkflowExists = $connection->table('workflow_versions as versions')
+                ->join('workflows as other_workflows', 'other_workflows.id', '=', 'versions.workflow_id')
+                ->join('lookup_values as version_status', 'version_status.id', '=', 'versions.status_id')
+                ->join('lookup_categories as version_category', function ($join): void {
+                    $join->on('version_category.id', '=', 'version_status.category_id')
+                        ->where('version_category.category_code', '=', 'WORKFLOW_VERSION_STATUS');
+                })
+                ->where('other_workflows.request_type_id', $requestType->id)
+                ->where('other_workflows.id', '!=', $workflow->id)
+                ->where('version_status.value_code', 'PUBLISHED')
+                ->exists();
+            if ($publishedCount !== 1 || $otherPublishedWorkflowExists) {
+                $addFinding(
+                    'invalid_workflow_version',
+                    'Multiple Published Workflow Versions or another Published Workflow exist for this Request Type.'
+                );
+            }
+
+            $versionId = (int) $version->id;
+            $versionPinExists = $connection->getSchemaBuilder()
+                ->hasColumn('workflow_versions', 'request_form_schema_version_id');
+            $existingPinId = $versionPinExists
+                ? $version->request_form_schema_version_id
+                : null;
+            $pinDecision = $pinDecisions[$versionId] ?? null;
+            $schemaVersionId = $existingPinId !== null
+                ? (int) $existingPinId
+                : (($pinDecision['safe'] ?? false)
+                    ? (int) $pinDecision['schema_version_id']
+                    : null);
+
+            if ($schemaVersionId === null) {
+                $reason = $pinDecision['reason'] ?? 'schema_pin_column_missing';
+                $category = in_array($reason, [
+                    'no_workflow_instances',
+                    'missing_request_schema_pin',
+                    'schema_pin_column_missing',
+                ], true) ? 'missing_schema_pin' : 'invalid_schema';
+                $addFinding($category, "No safe schema pin is available ({$reason}).");
+            } else {
+                $schemaVersion = $schemaVersions[$schemaVersionId] ?? null;
+                if (
+                    $schemaVersion === null
+                    || (int) ($schemaVersion['request_type_id'] ?? 0) !== (int) $requestType->id
+                    || strtoupper((string) ($schemaVersion['status'] ?? '')) !== 'PUBLISHED'
+                    || ! $this->schemaIsUsable($schemaVersionId, (int) $requestType->id)
+                ) {
+                    $addFinding(
+                        'invalid_schema',
+                        "Form Schema Version {$schemaVersionId} is missing, unusable, unpublished, or belongs to another Request Type."
+                    );
+                } elseif (
+                    $existingPinId !== null
+                    && ! ($pinDecision['safe'] ?? false)
+                ) {
+                    $addFinding(
+                        'invalid_schema',
+                        'The existing Workflow Version pin cannot be validated against every associated Request: '
+                            .($pinDecision['reason'] ?? 'unknown association conflict').'.'
+                    );
+                } else {
+                    $version->setAttribute('request_form_schema_version_id', $schemaVersionId);
+                }
+            }
+
+            if (! $routeSchemaReady) {
+                $addFinding(
+                    'requires_data_audit',
+                    'Migration 100 route/group schema is incomplete or absent, so final route and condition readiness cannot be verified.'
+                );
+            } elseif (! $this->publicationSchemaIsComplete($connection)) {
+                $addFinding(
+                    'requires_data_audit',
+                    'Required workflow, schema, role, or condition columns are unavailable for publication validation.'
+                );
+            } else {
+                $publicationIssues = app(WorkflowVersionService::class)
+                    ->preflightPublishReadiness($workflow, $version, $requestType);
+                foreach ($publicationIssues as $issue) {
+                    $addFinding(
+                        $planner->categoryForPublishIssue($issue),
+                        $issue
+                    );
+                }
+            }
+
+            $this->checkCurrentApproverAvailability(
+                $connection,
+                $version,
+                $activeDepartments,
+                $planner,
+                $findings
+            );
+            $rows[] = $this->readinessRow(
+                $activeWorkflow,
+                $version,
+                $planner,
+                $findings
+            );
+        }
+
+        return $rows;
+    }
+
+    private function checkCurrentApproverAvailability(
+        Connection $connection,
+        WorkflowVersion $version,
+        $activeDepartments,
+        WorkflowMigration100PreflightPlanner $planner,
+        array &$findings
+    ): void {
+        if ($activeDepartments->isEmpty()) {
+            $finding = $planner->assignmentFinding(
+                false,
+                false,
+                'No active Requester departments are available to evaluate current approver assignments.'
+            );
+            if ($finding !== null) {
+                $findings[] = $finding;
+            }
+
+            return;
+        }
+
+        if (! $this->approverAuditSchemaIsAvailable($connection, $version)) {
+            $finding = $planner->assignmentFinding(
+                false,
+                false,
+                'Required role, user, or Primary/Acting assignment data is unavailable for eligibility checks.'
+            );
+            if ($finding !== null) {
+                $findings[] = $finding;
+            }
+
+            return;
+        }
+
+        $resolver = app(WorkflowStepAssigneeResolver::class);
+        foreach ($version->steps as $step) {
+            foreach ($activeDepartments as $department) {
+                $requester = new User;
+                $requester->setConnection(self::CONNECTION);
+                $requester->id = 0;
+                $requester->department_id = $department->id;
+
+                try {
+                    $resolver->resolve($step, $requester, false);
+                } catch (ValidationException $exception) {
+                    foreach ($exception->errors() as $messages) {
+                        foreach ($messages as $message) {
+                            $finding = $planner->assignmentFinding(
+                                true,
+                                false,
+                                "Step {$step->id}, department {$department->id}: {$message}"
+                            );
+                            if ($finding !== null) {
+                                $findings[] = $finding;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private function routeSchemaIsComplete(Connection $connection): bool
+    {
+        $schema = $connection->getSchemaBuilder();
+        foreach ([
+            'approval_routes' => [
+                'id',
+                'workflow_version_id',
+                'route_key',
+                'route_name',
+                'is_default',
+                'is_active',
+            ],
+            'workflow_condition_groups' => [
+                'id',
+                'workflow_rule_id',
+                'group_order',
+            ],
+        ] as $table => $columns) {
+            if (! $schema->hasTable($table)) {
+                return false;
+            }
+            foreach ($columns as $column) {
+                if (! $schema->hasColumn($table, $column)) {
+                    return false;
+                }
+            }
+        }
+
+        foreach ([
+            ['workflow_steps', 'approval_route_id'],
+            ['workflow_steps', 'route_step_order'],
+            ['workflow_rules', 'target_approval_route_id'],
+            ['workflow_rule_conditions', 'condition_group_id'],
+            ['workflow_rule_conditions', 'request_form_field_id'],
+        ] as [$table, $column]) {
+            if (! $schema->hasColumn($table, $column)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function publicationSchemaIsComplete(Connection $connection): bool
+    {
+        $schema = $connection->getSchemaBuilder();
+        $requiredColumns = [
+            'workflow_versions' => [
+                'workflow_id',
+                'status_id',
+                'request_form_schema_version_id',
+            ],
+            'workflow_steps' => [
+                'workflow_version_id',
+                'step_order',
+                'step_name',
+                'assignee_type',
+                'assigned_role_id',
+                'assigned_user_id',
+                'eligibility_role_id',
+                'eligibility_department_id',
+                'approval_route_id',
+                'route_step_order',
+            ],
+            'workflow_rules' => [
+                'workflow_version_id',
+                'workflow_rule_set_id',
+                'rule_name',
+                'priority',
+                'is_active',
+                'target_approval_route_id',
+            ],
+            'workflow_rule_conditions' => [
+                'workflow_rule_id',
+                'condition_order',
+                'field_key',
+                'operator',
+                'condition_value',
+                'condition_value_to',
+                'condition_group_id',
+                'request_form_field_id',
+            ],
+            'workflow_rule_sets' => [
+                'request_type_id',
+                'default_workflow_version_id',
+                'is_active',
+            ],
+            'roles' => ['id', 'role_name', 'is_active'],
+            'users' => ['id', 'department_id', 'account_status_id'],
+            'departments' => ['id', 'is_active'],
+            'request_form_schemas' => ['id', 'request_type_id'],
+            'request_form_schema_versions' => [
+                'id',
+                'request_form_schema_id',
+                'status',
+                'published_at',
+            ],
+            'request_form_fields' => [
+                'id',
+                'request_form_schema_version_id',
+                'field_key',
+                'field_type',
+                'sort_order',
+                'source',
+                'is_required',
+                'is_conditionable',
+                'validation_config',
+            ],
+            'request_form_field_options' => [
+                'request_form_field_id',
+                'option_value',
+                'sort_order',
+                'is_active',
+            ],
+        ];
+
+        foreach ($requiredColumns as $table => $columns) {
+            if (! $schema->hasTable($table)) {
+                return false;
+            }
+            foreach ($columns as $column) {
+                if (! $schema->hasColumn($table, $column)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private function readinessRow(
+        object $workflow,
+        ?WorkflowVersion $version,
+        WorkflowMigration100PreflightPlanner $planner,
+        array $findings
+    ): array {
+        $reasons = array_values(array_unique(array_column($findings, 'reason')));
+
+        return [
+            $workflow->workflow_name,
+            $workflow->request_type_id,
+            $version?->id ?? 'UNAVAILABLE',
+            $planner->classification($findings),
+            $reasons === [] ? 'Publication and current approver checks passed.' : implode(' | ', $reasons),
+        ];
+    }
+
+    private function approverAuditSchemaIsAvailable(
+        Connection $connection,
+        WorkflowVersion $version
+    ): bool {
+        $schema = $connection->getSchemaBuilder();
+        foreach (['roles', 'users', 'role_user', 'departments', 'lookup_values', 'lookup_categories'] as $table) {
+            if (! $schema->hasTable($table)) {
+                return false;
+            }
+        }
+        foreach ([
+            'workflow_steps' => [
+                'id',
+                'workflow_version_id',
+                'step_order',
+                'assignee_type',
+                'assigned_role_id',
+                'eligibility_role_id',
+            ],
+        ] as $table => $columns) {
+            if (! $schema->hasTable($table)) {
+                return false;
+            }
+            foreach ($columns as $column) {
+                if (! $schema->hasColumn($table, $column)) {
+                    return false;
+                }
+            }
+        }
+        foreach ([
+            'roles' => ['id', 'role_name', 'is_active'],
+            'users' => ['id', 'department_id', 'account_status_id'],
+            'role_user' => ['role_id', 'user_id'],
+            'departments' => ['id', 'is_active'],
+            'lookup_values' => ['id', 'category_id', 'value_code', 'is_active'],
+            'lookup_categories' => ['id', 'category_code', 'is_active'],
+        ] as $table => $columns) {
+            foreach ($columns as $column) {
+                if (! $schema->hasColumn($table, $column)) {
+                    return false;
+                }
+            }
+        }
+
+        foreach ($version->steps as $step) {
+            $role = $step->assignee_type === 'USER'
+                ? $step->eligibilityRole
+                : $step->assignedRole;
+            if (! $role) {
+                continue;
+            }
+            if ($role->role_name === 'Department Manager' && ! $schema->hasTable('department_manager_assignments')) {
+                return false;
+            }
+            if ($role->role_name === 'Department Manager') {
+                foreach ([
+                    'department_id',
+                    'user_id',
+                    'assignment_type',
+                    'status_id',
+                    'start_date',
+                    'end_date',
+                ] as $column) {
+                    if (! $schema->hasColumn('department_manager_assignments', $column)) {
+                        return false;
+                    }
+                }
+            }
+            if (
+                in_array($role->role_name, ['HR Officer', 'Finance Officer', 'IT Officer'], true)
+                && (
+                    ! $schema->hasTable('officer_responsibilities')
+                    || ! $schema->hasTable('officer_acting_assignments')
+                )
+            ) {
+                return false;
+            }
+            if (in_array($role->role_name, ['HR Officer', 'Finance Officer', 'IT Officer'], true)) {
+                foreach ([
+                    'officer_responsibilities' => [
+                        'department_id',
+                        'officer_role_id',
+                        'primary_officer_id',
+                    ],
+                    'officer_acting_assignments' => [
+                        'department_id',
+                        'officer_role_id',
+                        'original_officer_id',
+                        'acting_officer_id',
+                        'status_id',
+                        'effective_start_at',
+                        'effective_end_at',
+                    ],
+                ] as $table => $columns) {
+                    foreach ($columns as $column) {
+                        if (! $schema->hasColumn($table, $column)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        return true;
     }
 
     private function assertPrerequisites(Connection $connection): void
@@ -211,25 +784,14 @@ class WorkflowMigration100Preflight extends Command
         $schemaPinExists = $connection->getSchemaBuilder()
             ->hasColumn('workflow_versions', 'request_form_schema_version_id');
         $query = $connection->table('workflow_versions as versions')
-            ->join('workflows', 'workflows.id', '=', 'versions.workflow_id')
-            ->join('request_types', 'request_types.id', '=', 'workflows.request_type_id')
-            ->join('lookup_values as version_status', 'version_status.id', '=', 'versions.status_id')
-            ->join('lookup_categories as version_category', function ($join): void {
-                $join->on('version_category.id', '=', 'version_status.category_id')
-                    ->where('version_category.category_code', '=', 'WORKFLOW_VERSION_STATUS');
-            })
-            ->join('lookup_values as workflow_status', 'workflow_status.id', '=', 'workflows.status_id')
-            ->join('lookup_categories as workflow_category', function ($join): void {
-                $join->on('workflow_category.id', '=', 'workflow_status.category_id')
-                    ->where('workflow_category.category_code', '=', 'WORKFLOW_STATUS');
-            })
+            ->leftJoin('workflows', 'workflows.id', '=', 'versions.workflow_id')
+            ->leftJoin('request_types', 'request_types.id', '=', 'workflows.request_type_id')
             ->orderBy('versions.id');
 
         $columns = [
             'versions.id',
+            'versions.workflow_id',
             'workflows.request_type_id',
-            'version_status.value_code as version_status',
-            'workflow_status.value_code as workflow_status',
             'request_types.is_active as request_type_active',
         ];
         if ($schemaPinExists) {
@@ -241,7 +803,7 @@ class WorkflowMigration100Preflight extends Command
         return $query->get($columns)->all();
     }
 
-    private function schemaIsUsable(int $schemaVersionId): bool
+    private function schemaIsUsable(int $schemaVersionId, int $requestTypeId): bool
     {
         $version = RequestFormSchemaVersion::on(self::CONNECTION)
             ->whereKey($schemaVersionId)
@@ -252,6 +814,7 @@ class WorkflowMigration100Preflight extends Command
             && $version->status === RequestFormSchemaVersion::STATUS_PUBLISHED
             && $version->published_at !== null
             && ! $version->published_at->isFuture()
+            && (int) $version->schema?->request_type_id === $requestTypeId
             && app(RequestFormSchemaSubmissionValidator::class)->isUsable($version);
     }
 

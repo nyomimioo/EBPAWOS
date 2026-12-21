@@ -84,6 +84,8 @@ class RequestSubmissionService
                 ! $releaseVersion
                 || ! $schemaVersion
                 || ! $this->formSchemaSubmissionValidator->isUsable($schemaVersion)
+                || ! $this->workflowReleaseResolver
+                    ->isReadyForNewSubmissions($requestType)
             ) {
                 throw ValidationException::withMessages([
                     'request_type_id' => 'This Request Type does not have an active Published Workflow Version linked to a usable Published request form. Contact an administrator.',
@@ -197,9 +199,15 @@ class RequestSubmissionService
                 ]);
             }
 
-            $route = Schema::hasTable('approval_routes')
-                ? $this->workflowRuleEvaluator->resolveApprovalRoute($request, $version)
-                : null;
+            try {
+                $route = Schema::hasTable('approval_routes')
+                    ? $this->workflowRuleEvaluator->resolveApprovalRoute($request, $version)
+                    : null;
+            } catch (RuntimeException $exception) {
+                throw ValidationException::withMessages([
+                    'workflow' => $exception->getMessage(),
+                ]);
+            }
 
             $firstStepQuery = $route
                 ? $route->steps()->where('route_step_order', 1)
@@ -275,11 +283,11 @@ class RequestSubmissionService
                 'changed_at' => $submittedAt,
             ]);
 
-            $this->notificationService->createForUser(
+            $this->notificationService->createForUserWithSystemMessage(
                 $assignee,
                 'TASK_ASSIGNED',
-                'Approval task assigned',
-                "A request requires your approval: {$request->reference_number}.",
+                'TASK_ASSIGNED',
+                ['reference' => $request->reference_number],
                 $task::class,
                 $task->id
             );

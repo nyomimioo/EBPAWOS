@@ -17,6 +17,8 @@ use App\Http\Controllers\Web\RequestTypeController;
 use App\Http\Controllers\Web\RoleContextController;
 use App\Http\Controllers\Web\RolePermissionController;
 use App\Http\Controllers\Web\SystemSettingController;
+use App\Http\Controllers\Web\SystemMessageController;
+use App\Http\Controllers\Web\LocaleController;
 use App\Http\Controllers\Web\WorkflowController;
 use App\Http\Controllers\Web\WorkflowVersionController;
 use App\Http\Controllers\Web\WorkflowStepController;
@@ -39,6 +41,9 @@ Route::middleware('guest')->group(function () {
 
 // Authenticated routes
 Route::middleware(['auth', 'selected.role'])->group(function () {
+
+    Route::post('/locale', [LocaleController::class, 'update'])
+        ->name('locale.update');
 
     Route::get('/role-context', [RoleContextController::class, 'show'])
         ->name('role-context.show');
@@ -117,6 +122,28 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
     Route::put('/system-settings', [SystemSettingController::class, 'update'])
         ->middleware('can:system-settings.update')
         ->name('system-settings.update');
+
+    Route::get('/system-messages', [SystemMessageController::class, 'index'])
+        ->middleware('can:system-messages.view')
+        ->name('system-messages.index');
+
+    Route::get('/system-messages/create', [SystemMessageController::class, 'create'])
+        ->middleware('can:system-messages.create')
+        ->name('system-messages.create');
+
+    Route::post('/system-messages', [SystemMessageController::class, 'store'])
+        ->middleware('can:system-messages.create')
+        ->name('system-messages.store');
+
+    Route::get('/system-messages/{systemMessage}/edit', [SystemMessageController::class, 'edit'])
+        ->whereNumber('systemMessage')
+        ->middleware('can:system-messages.view')
+        ->name('system-messages.edit');
+
+    Route::put('/system-messages/{systemMessage}', [SystemMessageController::class, 'update'])
+        ->whereNumber('systemMessage')
+        ->middleware('can:system-messages.update')
+        ->name('system-messages.update');
 
     // Reports
     Route::get('/reports', [ReportsController::class, 'index'])
@@ -436,6 +463,10 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             Route::post('/', [WorkflowVersionController::class, 'store'])
                 ->middleware('can:workflows.update')
                 ->name('store');
+
+            Route::put('/{version}/form-schema', [WorkflowVersionController::class, 'pinFormSchema'])
+                ->middleware('can:workflows.update')
+                ->name('schema-pin.update');
 
             Route::post('/{version}/publish', [WorkflowVersionController::class, 'publish'])
                 ->middleware('can:workflow-versions.publish')

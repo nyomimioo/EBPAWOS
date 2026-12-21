@@ -40,12 +40,16 @@ class WorkflowRuleConditionController extends Controller
 
         $workflow->load('requestType');
         $version->load('status');
+        $conditions = $this->conditionService->getConditions($rule->id);
+        if (Schema::hasColumn('workflow_rule_conditions', 'request_form_field_id')) {
+            $conditions->load('requestFormField.options');
+        }
 
         return view('workflow-rule-conditions.index', [
             'workflow' => $workflow,
             'version' => $version,
             'rule' => $rule,
-            'conditions' => $this->conditionService->getConditions($rule->id),
+            'conditions' => $conditions,
             'groups' => Schema::hasTable('workflow_condition_groups')
                 ? $rule->conditionGroups()->with('conditions.requestFormField.options')->get()
                 : collect(),
@@ -76,6 +80,7 @@ class WorkflowRuleConditionController extends Controller
             'rule' => $rule,
             'fields' => $fields,
             'operatorOptions' => $this->getOperatorOptions($fields),
+            'operatorDefinitions' => $this->getOperatorDefinitions($fields),
             'groups' => $groups,
             'selectedGroup' => $selectedGroup,
         ]);
@@ -98,7 +103,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition created successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_CREATED'));
     }
 
     public function edit(
@@ -128,6 +133,7 @@ class WorkflowRuleConditionController extends Controller
             'condition' => $condition,
             'fields' => $fields,
             'operatorOptions' => $this->getOperatorOptions($fields),
+            'operatorDefinitions' => $this->getOperatorDefinitions($fields),
             'groups' => $groups,
             'selectedGroup' => $selectedGroup,
         ]);
@@ -153,7 +159,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition updated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_UPDATED'));
     }
 
     public function destroy(
@@ -176,7 +182,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition deleted successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_DELETED'));
     }
 
     public function reorder(
@@ -196,7 +202,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition order updated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_ORDER_UPDATED'));
     }
 
     public function storeGroup(
@@ -211,7 +217,7 @@ class WorkflowRuleConditionController extends Controller
         $this->groupService->createGroup($rule, $request->user(), $request->ip());
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'OR condition group added.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_GROUP_ADDED'));
     }
 
     public function moveGroup(
@@ -235,7 +241,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition group order updated.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_GROUP_ORDER_UPDATED'));
     }
 
     public function destroyGroup(
@@ -257,7 +263,7 @@ class WorkflowRuleConditionController extends Controller
         );
 
         return $this->redirectToConditions($workflow, $version, $rule)
-            ->with('success', 'Condition group deleted.');
+            ->with('success', $this->systemMessageText('WORKFLOW_CONDITION_GROUP_DELETED'));
     }
 
     private function ensureRuleBelongsToVersion(
@@ -309,6 +315,7 @@ class WorkflowRuleConditionController extends Controller
                     'type' => $this->operatorRegistry->typeForField($field),
                     'field_type' => $field->field_type,
                     'operators' => $operators,
+                    'operator_definitions' => $this->operatorRegistry->definitionsForField($field),
                     'options' => $field->options
                         ->where('is_active', true)
                         ->map(fn ($option) => [
@@ -323,9 +330,17 @@ class WorkflowRuleConditionController extends Controller
             return $fields;
         }
 
-        return $this->fieldRegistry->getFieldsForRequestType(
+        $fields = $this->fieldRegistry->getFieldsForRequestType(
             $workflow->requestType->type_name
         );
+        foreach ($fields as &$field) {
+            $field['operator_definitions'] = WorkflowConditionOperatorRegistry::definitionsForType(
+                $field['type']
+            );
+        }
+        unset($field);
+
+        return $fields;
     }
 
     private function getOperatorOptions(array $fields): array
@@ -338,6 +353,17 @@ class WorkflowRuleConditionController extends Controller
         }
 
         return $options;
+    }
+
+    private function getOperatorDefinitions(array $fields): array
+    {
+        $definitions = [];
+        foreach ($fields as $fieldKey => $field) {
+            $definitions[$fieldKey] = $field['operator_definitions']
+                ?? WorkflowConditionOperatorRegistry::definitionsForType($field['type']);
+        }
+
+        return $definitions;
     }
 
     private function redirectToConditions(

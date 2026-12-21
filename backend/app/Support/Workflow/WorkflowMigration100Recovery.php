@@ -134,44 +134,46 @@ final class WorkflowMigration100Recovery
                 }
             }
 
-            foreach ([
-                'workflow_versions' => 'id',
-                'workflow_rules' => 'id',
-                'request_form_schema_versions' => 'id',
-                'request_form_fields' => 'id',
-            ] as $table => $column) {
-                $this->assertColumns($table, [
-                    $column => [
-                        'mysql' => 'int unsigned',
-                        'sqlite' => 'integer',
-                        'nullable' => false,
-                        'auto_increment' => true,
-                    ],
-                ]);
-                $this->assertPrimaryKey($table, $column);
-            }
+        }
 
-            if (DB::connection()->getDriverName() === 'mysql') {
-                foreach ([
-                    'workflow_versions',
-                    'workflow_rules',
-                    'workflow_steps',
-                    'workflow_instances',
-                    'request_form_schema_versions',
-                    'request_form_schemas',
-                    'request_form_fields',
-                    'workflow_rule_conditions',
-                ] as $table) {
-                    $engine = DB::selectOne(
-                        'SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES
-                         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-                        [$table]
+        foreach ([
+            'workflow_versions' => 'id',
+            'workflow_rules' => 'id',
+            'request_form_schema_versions' => 'id',
+            'request_form_fields' => 'id',
+        ] as $table => $column) {
+            $this->assertColumns($table, [
+                $column => [
+                    'mysql' => 'int unsigned',
+                    'sqlite' => 'integer',
+                    'nullable' => false,
+                    'auto_increment' => true,
+                    'default' => null,
+                ],
+            ]);
+            $this->assertPrimaryKey($table, $column);
+        }
+
+        if (DB::connection()->getDriverName() === 'mysql') {
+            foreach ([
+                'workflow_versions',
+                'workflow_rules',
+                'workflow_steps',
+                'workflow_instances',
+                'request_form_schema_versions',
+                'request_form_schemas',
+                'request_form_fields',
+                'workflow_rule_conditions',
+            ] as $table) {
+                $engine = DB::selectOne(
+                    'SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+                    [$table]
+                );
+                if ($engine === null || strtoupper((string) $engine->ENGINE) !== 'INNODB') {
+                    throw new RuntimeException(
+                        "Migration 100 requires {$table} to use InnoDB for foreign-key recovery."
                     );
-                    if ($engine === null || strtoupper((string) $engine->ENGINE) !== 'INNODB') {
-                        throw new RuntimeException(
-                            "Migration 100 requires {$table} to use InnoDB for foreign-key recovery."
-                        );
-                    }
                 }
             }
         }
@@ -348,9 +350,8 @@ final class WorkflowMigration100Recovery
             }
 
             if (
-                array_key_exists('default', $definition)
-                && $this->normalizeDefault($actual['default'] ?? null)
-                    !== $this->normalizeDefault($definition['default'])
+                $this->normalizeDefault($actual['default'] ?? null)
+                    !== $this->normalizeDefault($definition['default'] ?? null)
             ) {
                 throw new RuntimeException(
                     "Migration 100 found an incompatible default for {$table}.{$name}."
@@ -429,7 +430,9 @@ final class WorkflowMigration100Recovery
                 $foreignTable,
                 $foreignColumns,
                 $onDelete,
-                DB::connection()->getDatabaseName()
+                DB::connection()->getDriverName() === 'mysql'
+                    ? DB::connection()->getDatabaseName()
+                    : null
             ) === 'present'
         ) {
             return;
@@ -462,7 +465,9 @@ final class WorkflowMigration100Recovery
                 $foreignTable,
                 $foreignColumns,
                 $onDelete,
-                DB::connection()->getDatabaseName()
+                DB::connection()->getDriverName() === 'mysql'
+                    ? DB::connection()->getDatabaseName()
+                    : null
             ) !== 'present'
         ) {
             throw new RuntimeException("Migration 100 failed to create or verify foreign key {$table}.{$name}.");
@@ -542,6 +547,15 @@ final class WorkflowMigration100Recovery
             ->groupBy('workflow_rule_id')
             ->orderBy('workflow_rule_id')
             ->pluck('workflow_rule_id');
+        $rulesWithGroups = DB::table('workflow_condition_groups')
+            ->select('workflow_rule_id')
+            ->distinct()
+            ->pluck('workflow_rule_id');
+        $rulesWithConditions = $rulesWithConditions
+            ->merge($rulesWithGroups)
+            ->unique()
+            ->sort()
+            ->values();
 
         foreach ($rulesWithConditions as $ruleId) {
             $ruleId = (int) $ruleId;
@@ -612,6 +626,12 @@ final class WorkflowMigration100Recovery
             ->all();
 
         foreach ($versions as $version) {
+            if ($version->request_type_id === null) {
+                throw new RuntimeException(
+                    "Workflow Version {$version->id} belongs to a Workflow without a Request Type; reconcile it before retrying Migration 100."
+                );
+            }
+
             $requests = DB::table('workflow_instances as instances')
                 ->leftJoin('requests', 'requests.id', '=', 'instances.request_id')
                 ->where('instances.workflow_version_id', $version->id)
@@ -716,12 +736,16 @@ final class WorkflowMigration100Recovery
                 ->where('is_conditionable', true)
                 ->where('source', 'INPUT')
                 ->first(['id']);
-            if ($field) {
-                DB::table('workflow_rule_conditions')
-                    ->where('id', $condition->id)
-                    ->whereNull('request_form_field_id')
-                    ->update(['request_form_field_id' => $field->id]);
+            if (! $field) {
+                throw new RuntimeException(
+                    "Condition {$condition->id} cannot be matched to a conditionable input field in pinned schema {$schemaVersionId}; reconcile it before retrying Migration 100."
+                );
             }
+
+            DB::table('workflow_rule_conditions')
+                ->where('id', $condition->id)
+                ->whereNull('request_form_field_id')
+                ->update(['request_form_field_id' => $field->id]);
         }
     }
 

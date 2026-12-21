@@ -8,10 +8,13 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class SelectedRoleAuthorizationTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -24,6 +27,7 @@ class SelectedRoleAuthorizationTest extends TestCase
         \DB::purge('sqlite');
 
         $this->createSchema();
+        $this->createSystemMessageFixtures();
 
         Route::middleware(['web', 'auth', 'selected.role', 'can:reports.view'])
             ->get('/__tests/selected-role-permission', fn () => response()->noContent())
@@ -194,10 +198,92 @@ class SelectedRoleAuthorizationTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_selected_operational_role_can_approve_when_user_also_holds_admin_role(): void
+    {
+        $user = $this->createUser();
+        $adminRole = $this->createRole($user, 'System Administrator');
+        $managerRole = $this->createRole($user, 'Department Manager');
+        $this->grant($adminRole, 'dashboard.view');
+        $this->grant($managerRole, 'approvals.approve');
+
+        $this->actingAs($user)
+            ->withSession(['selected_role_id' => $managerRole->id])
+            ->get('/__tests/system-admin-approval')
+            ->assertNoContent();
+    }
+
+    public function test_administrator_cannot_change_permissions_for_a_role_they_hold(): void
+    {
+        $user = $this->createUser();
+        $adminRole = $this->createRole($user, 'System Administrator');
+        $heldRole = $this->createRole($user, 'Department Manager');
+        $this->grant($adminRole, 'roles.update');
+        $newPermission = Permission::query()->create([
+            'permission_name' => 'reports.export',
+        ]);
+        $this->createAuditLogsTable();
+
+        $this->actingAs($user)
+            ->withSession(['selected_role_id' => $adminRole->id])
+            ->put(route('roles.permissions.update', $heldRole), [
+                'permissions' => [$newPermission->id],
+            ])
+            ->assertForbidden();
+
+        $this->assertFalse(
+            $heldRole->permissions()->whereKey($newPermission->id)->exists()
+        );
+    }
+
+    public function test_administrator_can_manage_permissions_for_a_role_they_do_not_hold(): void
+    {
+        $user = $this->createUser();
+        $adminRole = $this->createRole($user, 'System Administrator');
+        $targetRole = Role::query()->create([
+            'role_name' => 'Finance Officer',
+            'is_active' => true,
+        ]);
+        $this->grant($adminRole, 'roles.update');
+        $permission = Permission::query()->create([
+            'permission_name' => 'reports.export',
+        ]);
+        $this->createAuditLogsTable();
+
+        $this->actingAs($user)
+            ->withSession(['selected_role_id' => $adminRole->id])
+            ->put(route('roles.permissions.update', $targetRole), [
+                'permissions' => [$permission->id],
+            ])
+            ->assertRedirect(route('roles.permissions.edit', $targetRole));
+
+        $this->assertTrue(
+            $targetRole->permissions()->whereKey($permission->id)->exists()
+        );
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'ROLE_PERMISSIONS_UPDATED',
+            'target_id' => $targetRole->id,
+        ]);
+    }
+
     public function test_unauthenticated_users_remain_protected(): void
     {
         $this->get('/__tests/selected-role-permission')
             ->assertRedirect(route('login'));
+    }
+
+    private function createAuditLogsTable(): void
+    {
+        Schema::create('audit_logs', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->unsignedBigInteger('user_id');
+            $table->string('action');
+            $table->string('module');
+            $table->text('description');
+            $table->string('target_type')->nullable();
+            $table->unsignedBigInteger('target_id')->nullable();
+            $table->string('ip_address')->nullable();
+            $table->timestamp('created_at')->nullable();
+        });
     }
 
     private function createSchema(): void

@@ -35,7 +35,8 @@
                 </a>
 
                 <button type="submit"
-                    class="rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3]">
+                    @disabled(empty($fields))
+                    class="rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3] disabled:cursor-not-allowed disabled:opacity-50">
                     Save Condition
                 </button>
             </div>

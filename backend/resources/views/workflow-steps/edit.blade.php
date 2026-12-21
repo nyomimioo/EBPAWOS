@@ -19,6 +19,9 @@
             <p class="mt-1 text-xs text-slate-500">
                 {{ $workflow->workflow_name }} · Version {{ $version->version_number }}
             </p>
+            <p class="mt-1 text-sm font-semibold text-[#285CA3]">
+                Current Approval Route: {{ $step->approvalRoute?->route_name ?? 'Legacy route' }}
+            </p>
         </div>
 
         <form method="POST" action="{{ route('workflows.versions.steps.update', [$workflow, $version, $step]) }}" class="space-y-5">

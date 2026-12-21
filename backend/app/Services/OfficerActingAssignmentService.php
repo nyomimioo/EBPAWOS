@@ -306,10 +306,20 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
                 $ipAddress
             );
 
-            $this->notify($acting, 'OFFICER_ACTING_CREATED', "{$officerRole->role_name} Acting assignment created",
-                "You have been assigned as Acting {$officerRole->role_name} for {$department->department_name}.", $assignment);
-            $this->notify($original, 'OFFICER_ACTING_CREATED', "{$officerRole->role_name} Acting assignment created",
-                "An Acting {$officerRole->role_name} was assigned for {$department->department_name}.", $assignment);
+            $this->notify(
+                $acting,
+                'OFFICER_ACTING_CREATED',
+                'OFFICER_ACTING_CREATED_FOR_ACTING',
+                ['role' => $officerRole->role_name, 'department' => $department->department_name],
+                $assignment
+            );
+            $this->notify(
+                $original,
+                'OFFICER_ACTING_CREATED',
+                'OFFICER_ACTING_CREATED_FOR_PRIMARY',
+                ['role' => $officerRole->role_name, 'department' => $department->department_name],
+                $assignment
+            );
 
             return $assignment;
         });
@@ -356,14 +366,20 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
 
             if ($locked->actingOfficer) {
                 $this->notify($locked->actingOfficer, 'OFFICER_ACTING_REVOKED',
-                    "{$locked->officerRole?->role_name} Acting assignment revoked",
-                    "Your Acting {$locked->officerRole?->role_name} assignment for {$locked->department?->department_name} was revoked.",
+                    'OFFICER_ACTING_REVOKED_FOR_ACTING',
+                    [
+                        'role' => (string) $locked->officerRole?->role_name,
+                        'department' => (string) $locked->department?->department_name,
+                    ],
                     $locked);
             }
             if ($locked->originalOfficer) {
                 $this->notify($locked->originalOfficer, 'OFFICER_ACTING_REVOKED',
-                    "{$locked->officerRole?->role_name} Acting assignment revoked",
-                    "The Acting {$locked->officerRole?->role_name} assignment for {$locked->department?->department_name} was revoked.",
+                    'OFFICER_ACTING_REVOKED_FOR_PRIMARY',
+                    [
+                        'role' => (string) $locked->officerRole?->role_name,
+                        'department' => (string) $locked->department?->department_name,
+                    ],
                     $locked);
             }
 
@@ -517,13 +533,19 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
         ]);
     }
 
-    private function notify(User $recipient, string $typeCode, string $title, string $message, OfficerActingAssignment $assignment): void
+    private function notify(
+        User $recipient,
+        string $typeCode,
+        string $messageCode,
+        array $parameters,
+        OfficerActingAssignment $assignment
+    ): void
     {
-        $this->notificationService->createForUser(
+        $this->notificationService->createForUserWithSystemMessage(
             $recipient,
             $typeCode,
-            $title,
-            $message,
+            $messageCode,
+            $parameters,
             OfficerActingAssignment::class,
             $assignment->id
         );

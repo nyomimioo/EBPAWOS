@@ -8,12 +8,18 @@ use App\Models\OfficerActingAssignment;
 use App\Models\OfficerResponsibility;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class OfficerActingAuthorityResolver
 {
-    public function resolve(Department $department, Role $officerRole, User $requester): User
+    public function resolve(
+        Department $department,
+        Role $officerRole,
+        User $requester,
+        bool $lockForUpdate = true
+    ): User
     {
         if (! $this->isOfficerRole($officerRole)) {
             throw ValidationException::withMessages([
@@ -48,24 +54,11 @@ class OfficerActingAuthorityResolver
             ]);
         }
 
-        $now = Carbon::now();
-        $activeStatusIds = LookupValue::query()
-            ->where('value_code', 'ACTIVE')
-            ->where('is_active', true)
-            ->whereHas('category', fn ($category) => $category
-                ->where('category_code', 'MANAGER_ASSIGNMENT_STATUS')
-                ->where('is_active', true))
-            ->pluck('id');
-
-        $assignments = OfficerActingAssignment::query()
-            ->with(['actingOfficer.accountStatus.category'])
-            ->where('department_id', $department->id)
-            ->where('officer_role_id', $officerRole->id)
-            ->whereIn('status_id', $activeStatusIds)
-            ->where('effective_start_at', '<=', $now)
-            ->where('effective_end_at', '>', $now)
-            ->lockForUpdate()
-            ->get();
+        $assignments = $this->effectiveActingAssignmentsQuery(
+            $officerRole,
+            [$department->id],
+            $lockForUpdate
+        )->get();
 
         if ($assignments->count() > 1) {
             throw ValidationException::withMessages([
@@ -95,10 +88,122 @@ class OfficerActingAuthorityResolver
         return $authorized;
     }
 
+    public function authorizedDepartmentIdsFor(User $actor, Role $officerRole): array
+    {
+        if (
+            ! $this->isOfficerRole($officerRole)
+            || ! $officerRole->is_active
+            || $actor->accountStatus?->value_code !== 'ACTIVE'
+            || ! $actor->accountStatus?->is_active
+            || $actor->accountStatus?->category?->category_code !== 'ACCOUNT_STATUS'
+            || ! $actor->accountStatus?->category?->is_active
+            || ! $actor->roles()
+                ->where('roles.id', $officerRole->id)
+                ->where('roles.is_active', true)
+                ->exists()
+        ) {
+            return [];
+        }
+
+        $responsibilities = OfficerResponsibility::query()
+            ->where('officer_role_id', $officerRole->id)
+            ->whereHas('department', fn ($query) => $query->where('is_active', true))
+            ->with([
+                'department',
+                'primaryOfficer.accountStatus.category',
+            ])
+            ->get()
+            ->groupBy('department_id');
+
+        if ($responsibilities->isEmpty()) {
+            return [];
+        }
+
+        $activeAssignments = $this->effectiveActingAssignmentsQuery(
+            $officerRole,
+            $responsibilities->keys()->map(static fn ($id): int => (int) $id)->all(),
+            false
+        )->get()->groupBy('department_id');
+
+        $authorizedDepartmentIds = [];
+        foreach ($responsibilities as $departmentId => $departmentResponsibilities) {
+            if ($departmentResponsibilities->count() !== 1) {
+                continue;
+            }
+
+            $responsibility = $departmentResponsibilities->first();
+            $department = $responsibility->department;
+            $primary = $responsibility->primaryOfficer;
+            if (
+                ! $department
+                || ! $department->is_active
+                || ! $this->isEligibleOfficer($primary, $department, $officerRole)
+            ) {
+                continue;
+            }
+
+            $assignments = $activeAssignments->get($departmentId, collect());
+            if ($assignments->count() > 1) {
+                continue;
+            }
+
+            $assignment = $assignments->first();
+            if (
+                $assignment
+                && (int) $assignment->original_officer_id !== (int) $primary->id
+            ) {
+                continue;
+            }
+
+            $authorizedOfficer = $assignment?->actingOfficer ?? $primary;
+            if (
+                $this->isEligibleOfficer($authorizedOfficer, $department, $officerRole)
+                && (int) $authorizedOfficer->id === (int) $actor->id
+            ) {
+                $authorizedDepartmentIds[] = (int) $departmentId;
+            }
+        }
+
+        return array_values(array_unique($authorizedDepartmentIds));
+    }
+
     public function isOfficerRole(?Role $role): bool
     {
         return $role !== null
             && in_array($role->role_name, ['HR Officer', 'Finance Officer', 'IT Officer'], true);
+    }
+
+    private function effectiveActingAssignmentsQuery(
+        Role $officerRole,
+        ?array $departmentIds,
+        bool $lockForUpdate
+    ): Builder
+    {
+        $now = Carbon::now();
+        $activeStatusIds = LookupValue::query()
+            ->where('value_code', 'ACTIVE')
+            ->where('is_active', true)
+            ->whereHas('category', fn ($category) => $category
+                ->where('category_code', 'MANAGER_ASSIGNMENT_STATUS')
+                ->where('is_active', true))
+            ->pluck('id');
+
+        $query = OfficerActingAssignment::query()
+            ->with(['actingOfficer.accountStatus.category'])
+            ->where('officer_role_id', $officerRole->id)
+            ->whereIn('status_id', $activeStatusIds)
+            ->where('effective_start_at', '<=', $now)
+            ->where('effective_end_at', '>', $now)
+            ->when(
+                $departmentIds !== null,
+                fn ($builder) => $builder->whereIn('department_id', $departmentIds)
+            );
+
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+
+        return $query;
     }
 
     private function isEligibleOfficer(?User $user, Department $department, Role $role): bool

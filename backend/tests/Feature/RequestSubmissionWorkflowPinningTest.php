@@ -16,10 +16,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class RequestSubmissionWorkflowPinningTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -32,6 +35,7 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         DB::purge('sqlite');
 
         $this->createSchema();
+        $this->createSystemMessageFixtures();
         $this->seedBaseRecords();
     }
 
@@ -76,6 +80,68 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
             ->assertSessionHasErrors('request_form_schema_version_id');
 
         $this->assertNoSubmissionArtifacts();
+    }
+
+    public function test_request_index_and_details_respect_selected_role_department_scope(): void
+    {
+        $typeId = DB::table('request_types')->insertGetId([
+            'type_name' => 'Leave Request',
+            'is_active' => true,
+        ]);
+        $otherRequesterId = DB::table('users')->insertGetId([
+            'name' => 'Other department requester',
+            'department_id' => 2,
+            'account_status_id' => $this->statusId('ACTIVE', 'ACCOUNT_STATUS'),
+            'password' => 'password',
+        ]);
+        DB::table('permission_role')->insert([
+            'role_id' => 1,
+            'permission_id' => 2,
+        ]);
+        DB::table('requests')->insertGetId([
+            'reference_number' => 'REQ-SCOPE-INSIDE',
+            'user_id' => 1,
+            'request_type_id' => $typeId,
+            'department_id' => 1,
+            'title' => 'Department one request',
+            'description' => 'Visible to the assigned manager.',
+            'request_data' => json_encode([]),
+            'status_id' => $this->statusId('SUBMITTED', 'REQUEST_STATUS'),
+            'submitted_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $outsideRequestId = DB::table('requests')->insertGetId([
+            'reference_number' => 'REQ-SCOPE-OUTSIDE',
+            'user_id' => $otherRequesterId,
+            'request_type_id' => $typeId,
+            'department_id' => 2,
+            'title' => 'Department two request',
+            'description' => 'Not visible to the assigned manager.',
+            'request_data' => json_encode([]),
+            'status_id' => $this->statusId('SUBMITTED', 'REQUEST_STATUS'),
+            'submitted_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $manager = User::query()->findOrFail(2);
+        $this->actingAs($manager)
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->get(route('requests.index', ['search' => 'REQ-SCOPE']))
+            ->assertOk()
+            ->assertSee('REQ-SCOPE-INSIDE')
+            ->assertDontSee('REQ-SCOPE-OUTSIDE');
+
+        $this->actingAs($manager)
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->get(route('requests.index', ['department_id' => 2]))
+            ->assertSessionHasErrors('department_id');
+
+        $this->actingAs($manager)
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->get(route('requests.show', $outsideRequestId))
+            ->assertNotFound();
     }
 
     public function test_returned_request_form_keeps_rendering_its_pinned_version_after_a_new_publication(): void
@@ -301,6 +367,104 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         );
     }
 
+    public function test_request_type_catalog_shows_only_ready_types_and_supports_search(): void
+    {
+        $this->createPublishedWorkflowForFormSchema('Equipment Request', [[
+            'field_key' => 'purpose',
+            'label' => 'Purpose',
+            'field_type' => 'text',
+            'is_required' => true,
+        ]]);
+        DB::table('request_types')->where('id', 1)->update([
+            'description' => 'Request equipment for work.',
+        ]);
+        DB::table('request_types')->insert([
+            'type_name' => 'Draft-only Request',
+            'description' => 'This type has no published workflow.',
+            'is_active' => true,
+        ]);
+        DB::table('request_types')->insert([
+            'type_name' => 'Inactive Request',
+            'description' => 'This type is inactive.',
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($this->employee())
+            ->get(route('requests.create'))
+            ->assertOk()
+            ->assertSee('Equipment Request')
+            ->assertSee('Request equipment for work.')
+            ->assertDontSee('Draft-only Request')
+            ->assertDontSee('Inactive Request');
+
+        $this->actingAs($this->employee())
+            ->get(route('requests.create', ['search' => 'Draft-only']))
+            ->assertOk()
+            ->assertSee('No available Request Types match your search.')
+            ->assertDontSee('Draft-only Request');
+
+        $this->actingAs($this->employee())
+            ->get(route('requests.create', ['search' => 'Equipment']))
+            ->assertOk()
+            ->assertSee('Equipment Request')
+            ->assertDontSee('Draft-only Request');
+    }
+
+    public function test_incomplete_active_approval_route_hides_type_and_blocks_submission(): void
+    {
+        [, $version] = $this->createPublishedWorkflow();
+        Schema::table('workflow_rules', function (Blueprint $table): void {
+            $table->unsignedInteger('target_approval_route_id')->nullable();
+        });
+        Schema::create('approval_routes', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->unsignedInteger('workflow_version_id');
+            $table->string('route_key', 80);
+            $table->string('route_name', 150);
+            $table->boolean('is_default')->default(false);
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+        $defaultRouteId = DB::table('approval_routes')->insertGetId([
+            'workflow_version_id' => $version->id,
+            'route_key' => 'default',
+            'route_name' => 'Default Route',
+            'is_default' => true,
+            'is_active' => true,
+        ]);
+        DB::table('workflow_steps')
+            ->where('workflow_version_id', $version->id)
+            ->update([
+                'approval_route_id' => $defaultRouteId,
+                'route_step_order' => 1,
+            ]);
+
+        $this->actingAs($this->employee())
+            ->get(route('requests.create'))
+            ->assertOk()
+            ->assertSee('Leave Request');
+
+        DB::table('approval_routes')->insert([
+            'workflow_version_id' => $version->id,
+            'route_key' => 'incomplete',
+            'route_name' => 'Incomplete Route',
+            'is_default' => false,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->employee())
+            ->get(route('requests.create'))
+            ->assertOk()
+            ->assertDontSee('Leave Request');
+
+        $this->actingAs($this->employee())
+            ->from(route('requests.create', ['request_type_id' => 1]))
+            ->post(route('requests.store'), $this->submissionData())
+            ->assertSessionHasErrors('request_type_id');
+
+        $this->assertNoSubmissionArtifacts();
+    }
+
     public function test_inactive_request_types_and_types_without_published_forms_are_unavailable(): void
     {
         $this->createWorkflowWithoutPublishedVersion();
@@ -320,7 +484,8 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         $this->actingAs($this->employee())
             ->get(route('requests.create', ['request_type_id' => 2]))
             ->assertOk()
-            ->assertSee('An active Published Workflow Version linked to a usable Published request form has not been configured.')
+            ->assertSee('This Request Type is not available for submission.')
+            ->assertDontSee('No Published Form')
             ->assertDontSee('name="title"', false);
 
         $this->actingAs($this->employee())
@@ -338,6 +503,31 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
                 'title' => 'Inactive type',
             ])
             ->assertSessionHasErrors('request_type_id');
+
+        $this->assertNoSubmissionArtifacts();
+    }
+
+    public function test_requesters_cannot_supply_workflow_route_or_approver_identifiers(): void
+    {
+        $this->createPublishedWorkflow();
+
+        $this->actingAs($this->employee())
+            ->from(route('requests.create', ['request_type_id' => 1]))
+            ->post(route('requests.store'), array_merge(
+                $this->submissionData(),
+                [
+                    'workflow_id' => 1,
+                    'workflow_version_id' => 1,
+                    'approval_route_id' => 1,
+                    'approver_id' => 2,
+                ]
+            ))
+            ->assertSessionHasErrors([
+                'workflow_id',
+                'workflow_version_id',
+                'approval_route_id',
+                'approver_id',
+            ]);
 
         $this->assertNoSubmissionArtifacts();
     }
@@ -914,6 +1104,10 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
             'user_id' => 5,
             'assignment_type' => 'ACTING',
             'status_id' => $this->statusId('ACTIVE', 'MANAGER_ASSIGNMENT_STATUS'),
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDay()->toDateString(),
+            'effective_start_at' => now()->subMinute(),
+            'effective_end_at' => now()->addDay(),
         ]);
         DB::table('department_manager_assignments')
             ->where('user_id', 2)
@@ -1005,6 +1199,129 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         );
         $this->assertNull(DB::table('workflow_instances')->value('approval_route_id'));
         $this->assertSame(2, DB::table('approval_actions')->count());
+    }
+
+    public function test_leave_request_completes_manager_hr_and_final_approval_in_order(): void
+    {
+        [$workflow] = $this->createWorkflowWithoutPublishedVersion();
+        $version = $this->createVersion($workflow->id, 1, 'DRAFT');
+        $this->addUserWithRole(3, 'Primary HR Officer', 3, 1);
+        $this->createOfficerResponsibility(3, 3);
+        $this->addUserWithRole(4, 'Final Approver', 6, 1);
+        DB::table('workflow_steps')->insert([
+            [
+                'workflow_version_id' => $version->id,
+                'step_order' => 2,
+                'step_name' => 'HR review',
+                'assignee_type' => 'ROLE',
+                'assigned_role_id' => 3,
+            ],
+            [
+                'workflow_version_id' => $version->id,
+                'step_order' => 3,
+                'step_name' => 'Final review',
+                'assignee_type' => 'ROLE',
+                'assigned_role_id' => 6,
+            ],
+        ]);
+        $this->versionService()->publishVersion($version, $this->employee());
+
+        $this->actingAs($this->employee())
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 2])
+            ->post(route('requests.store'), $this->submissionData())
+            ->assertSessionHasNoErrors();
+
+        $request = EmployeeRequest::query()->firstOrFail();
+        $this->assertSame(
+            $version->request_form_schema_version_id,
+            (int) $request->request_form_schema_version_id
+        );
+        $this->assertSame(2, (int) DB::table('tasks')->value('assigned_to'));
+
+        $managerTaskId = (int) DB::table('tasks')->value('id');
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->post(route('tasks.approve', $managerTaskId), [
+                'comments' => 'Department review complete.',
+            ])
+            ->assertRedirect(route('tasks.index'));
+        $this->assertSame(
+            'PENDING_SPECIALIST_REVIEW',
+            $this->lookupCode('REQUEST_STATUS', $request->fresh()->status_id)
+        );
+        $this->assertSame(3, DB::table('tasks')->orderByDesc('id')->value('assigned_to'));
+
+        $hrTaskId = (int) DB::table('tasks')->orderByDesc('id')->value('id');
+        $this->actingAs(User::query()->findOrFail(3))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 3])
+            ->post(route('tasks.approve', $hrTaskId), [
+                'comments' => 'HR review complete.',
+            ])
+            ->assertRedirect(route('tasks.index'));
+        $this->assertSame(
+            'PENDING_FINAL_APPROVAL',
+            $this->lookupCode('REQUEST_STATUS', $request->fresh()->status_id)
+        );
+        $this->assertSame(4, DB::table('tasks')->orderByDesc('id')->value('assigned_to'));
+
+        $finalTaskId = (int) DB::table('tasks')->orderByDesc('id')->value('id');
+        $this->actingAs(User::query()->findOrFail(4))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 6])
+            ->post(route('tasks.approve', $finalTaskId), [
+                'comments' => 'Final approval complete.',
+            ])
+            ->assertRedirect(route('tasks.index'));
+
+        $this->assertSame(
+            'APPROVED',
+            $this->lookupCode('REQUEST_STATUS', $request->fresh()->status_id)
+        );
+        $this->assertSame(3, DB::table('approval_actions')->count());
+        $this->assertSame(3, DB::table('workflow_instance_histories')->count());
+        $this->assertSame(
+            3,
+            DB::table('audit_logs')->where('action', 'LIKE', 'WORKFLOW_TASK_%')->count()
+        );
+    }
+
+    public function test_system_administrator_cannot_act_through_an_approver_role(): void
+    {
+        $this->createPublishedWorkflow();
+        DB::table('roles')->insert([
+            'id' => 7,
+            'role_name' => 'System Administrator',
+            'is_active' => true,
+        ]);
+        DB::table('role_user')->insert([
+            'user_id' => 2,
+            'role_id' => 7,
+        ]);
+
+        $this->actingAs($this->employee())
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 2])
+            ->post(route('requests.store'), $this->submissionData())
+            ->assertSessionHasNoErrors();
+        $taskId = (int) DB::table('tasks')->value('id');
+
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 7])
+            ->post(route('tasks.approve', $taskId), [
+                'comments' => 'Selected System Administrator role.',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->post(route('tasks.approve', $taskId), [
+                'comments' => 'Attempted through a second role.',
+            ])
+            ->assertForbidden();
+
+        $this->assertSame(0, DB::table('approval_actions')->count());
+        $this->assertSame(
+            'PENDING',
+            $this->lookupCode('TASK_STATUS', DB::table('tasks')->value('status_id'))
+        );
     }
 
     public function test_approval_advances_only_within_the_workflow_instances_selected_route(): void
@@ -1406,6 +1723,8 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
             'status_id' => $this->statusId('ACTIVE', 'MANAGER_ASSIGNMENT_STATUS'),
             'start_date' => now()->toDateString(),
             'end_date' => now()->addDay()->toDateString(),
+            'effective_start_at' => now()->subMinute(),
+            'effective_end_at' => now()->addDay(),
         ]);
         DB::table('department_manager_assignments')
             ->where('user_id', 2)
@@ -1426,6 +1745,103 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         $this->assertNotNull(
             DB::table('approval_actions')->where('task_id', $taskId)->value('department_manager_assignment_id')
         );
+    }
+
+    public function test_primary_manager_cannot_act_during_acting_and_resumes_after_expiry_or_revocation(): void
+    {
+        $this->createPublishedWorkflow();
+        $this->addUserWithRole(5, 'Acting Manager', 1, 1);
+        $assignmentStatusId = $this->statusId(
+            'ACTIVE',
+            'MANAGER_ASSIGNMENT_STATUS'
+        );
+        $actingAssignmentId = $this->createActiveDepartmentManagerActingAssignment(
+            5,
+            $assignmentStatusId
+        );
+
+        $this->actingAs($this->employee())
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 2])
+            ->post(route('requests.store'), $this->submissionData())
+            ->assertSessionHasNoErrors();
+        $activeTaskId = (int) DB::table('tasks')->value('id');
+
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->post(route('tasks.approve', $activeTaskId), [
+                'comments' => 'Primary cannot act during delegation.',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs(User::query()->findOrFail(5))
+            ->post(route('tasks.approve', $activeTaskId), [
+                'comments' => 'Acting manager approval.',
+            ])
+            ->assertRedirect(route('tasks.index'));
+
+        DB::table('department_manager_assignments')
+            ->where('id', $actingAssignmentId)
+            ->update([
+                'effective_end_at' => now()->subMinute(),
+                'end_date' => now()->subDay()->toDateString(),
+            ]);
+        $expiredAssignmentId = $this->createActiveDepartmentManagerActingAssignment(
+            5,
+            $assignmentStatusId
+        );
+        $this->actingAs($this->employee())
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 2])
+            ->post(route('requests.store'), $this->submissionData('Expired acting'))
+            ->assertSessionHasNoErrors();
+        $expiredTaskId = (int) DB::table('tasks')->orderByDesc('id')->value('id');
+        DB::table('department_manager_assignments')
+            ->where('id', $expiredAssignmentId)
+            ->update([
+                'effective_end_at' => now()->subMinute(),
+                'end_date' => now()->subDay()->toDateString(),
+            ]);
+
+        $this->actingAs(User::query()->findOrFail(5))
+            ->post(route('tasks.approve', $expiredTaskId), [
+                'comments' => 'Expired acting authority.',
+            ])
+            ->assertForbidden();
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->post(route('tasks.approve', $expiredTaskId), [
+                'comments' => 'Primary resumes after expiry.',
+            ])
+            ->assertRedirect(route('tasks.index'));
+
+        $revokedAssignmentId = $this->createActiveDepartmentManagerActingAssignment(
+            5,
+            $assignmentStatusId
+        );
+        $this->actingAs($this->employee())
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 2])
+            ->post(route('requests.store'), $this->submissionData('Revoked acting'))
+            ->assertSessionHasNoErrors();
+        $revokedTaskId = (int) DB::table('tasks')->orderByDesc('id')->value('id');
+        DB::table('department_manager_assignments')
+            ->where('id', $revokedAssignmentId)
+            ->update([
+                'status_id' => $this->statusId(
+                    'INACTIVE',
+                    'MANAGER_ASSIGNMENT_STATUS'
+                ),
+            ]);
+
+        $this->actingAs(User::query()->findOrFail(5))
+            ->post(route('tasks.approve', $revokedTaskId), [
+                'comments' => 'Revoked acting authority.',
+            ])
+            ->assertForbidden();
+        $this->actingAs(User::query()->findOrFail(2))
+            ->withSession([User::SELECTED_ROLE_SESSION_KEY => 1])
+            ->post(route('tasks.approve', $revokedTaskId), [
+                'comments' => 'Primary resumes after revocation.',
+            ])
+            ->assertRedirect(route('tasks.index'));
     }
 
     public function test_returned_request_can_be_resubmitted_to_the_same_pinned_step(): void
@@ -2252,6 +2668,22 @@ class RequestSubmissionWorkflowPinningTest extends TestCase
         DB::table('role_user')->insert([
             'user_id' => $userId,
             'role_id' => $roleId,
+        ]);
+    }
+
+    private function createActiveDepartmentManagerActingAssignment(
+        int $actingUserId,
+        int $statusId
+    ): int {
+        return DB::table('department_manager_assignments')->insertGetId([
+            'department_id' => 1,
+            'user_id' => $actingUserId,
+            'assignment_type' => 'ACTING',
+            'status_id' => $statusId,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDay()->toDateString(),
+            'effective_start_at' => now()->subMinute(),
+            'effective_end_at' => now()->addDay(),
         ]);
     }
 

@@ -33,6 +33,15 @@
                     <option value="{{ $option->option_value }}">{{ $option->label }}</option>
                     @endforeach
                 </select>
+                @elseif($field->field_type === 'radio')
+                <div class="space-y-2">
+                    @foreach($field->options->where('is_active', true) as $option)
+                    <label class="flex items-center gap-2 text-sm text-slate-600">
+                        <input type="radio" disabled class="border-slate-300">
+                        {{ $option->label }}
+                    </label>
+                    @endforeach
+                </div>
                 @elseif($field->field_type === 'checkbox')
                 <label class="flex items-center gap-2 text-sm text-slate-600">
                     <input type="checkbox" disabled class="rounded border-slate-300">

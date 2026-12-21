@@ -3,12 +3,38 @@
     $selectedOperator = old('operator', $condition->operator ?? 'EQUALS');
     $selectedValue = old('condition_value', $condition->condition_value ?? '');
     $selectedValueTo = old('condition_value_to', $condition->condition_value_to ?? '');
+    $selectedValues = old('condition_values', $condition->condition_values ?? []);
+    $selectedValues = is_array($selectedValues) ? $selectedValues : [];
 
     $fieldTypes = $fields;
     $selectedGroupId = old('condition_group_id', $condition->condition_group_id ?? $selectedGroup?->id ?? '');
 @endphp
 
 <div class="space-y-5">
+    @if(empty($fields))
+    <div role="alert" class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p class="font-semibold">No conditionable fields are available for this workflow version.</p>
+        @if($version->request_form_schema_version_id)
+        <p class="mt-1">
+            Check that its pinned form schema contains a supported field marked
+            <strong>Available to workflow conditions: Yes</strong>. Published schema versions cannot be edited;
+            publish a new schema version, then create a new workflow version to pin it.
+        </p>
+        @else
+        <p class="mt-1">
+            This workflow version has no usable form schema pin and no matching legacy fields.
+            Publish a usable form schema, then create a new workflow version to pin it.
+        </p>
+        @endif
+        @if($workflow->requestType)
+        <a class="mt-2 inline-block font-semibold text-[#285CA3] underline"
+            href="{{ route('request-types.form-schemas.index', $workflow->requestType) }}">
+            Open {{ $workflow->requestType->type_name }} form schemas
+        </a>
+        @endif
+    </div>
+    @endif
+
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         <p class="font-semibold">Please correct the following errors:</p>
@@ -25,7 +51,7 @@
             Condition Field <span class="text-red-500">*</span>
         </label>
 
-        <select id="field_key" name="field_key" required
+        <select id="field_key" name="field_key" required @disabled(empty($fields))
             class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
             <option value="">Select a field</option>
             @foreach($fields as $key => $field)
@@ -80,10 +106,13 @@
         </label>
 
         <input id="condition_value_input" name="condition_value"
-            value="{{ $selectedValue }}" required maxlength="255"
+            value="{{ $selectedValue }}" maxlength="255"
             class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
         <select id="condition_value_select" name="condition_value" disabled
             class="hidden w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+        </select>
+        <select id="condition_values_multiple" name="condition_values[]" multiple disabled
+            class="hidden min-h-32 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
         </select>
 
         @error('condition_value')
@@ -117,21 +146,32 @@
 document.addEventListener('DOMContentLoaded', function () {
     const fields = @json($fieldTypes);
     const operators = @json($operatorOptions);
+    const operatorDefinitions = @json($operatorDefinitions);
 
     const fieldSelect = document.getElementById('field_key');
     const operatorSelect = document.getElementById('operator');
     const valueInput = document.getElementById('condition_value_input');
     const valueSelect = document.getElementById('condition_value_select');
+    const valueMultipleSelect = document.getElementById('condition_values_multiple');
     const valueToInput = document.getElementById('condition_value_to');
     const valueToWrapper = document.getElementById('condition-value-to-wrapper');
 
     const oldOperator = @json($selectedOperator);
     const oldValue = @json($selectedValue);
+    const oldValues = @json($selectedValues);
+    let restoredValue = oldValue;
+    let restoredValues = oldValues;
+
+    function currentDefinition() {
+        return operatorDefinitions[fieldSelect.value]?.[operatorSelect.value] || null;
+    }
 
     function updateValueInputType() {
         const field = fields[fieldSelect.value] || {};
         const fieldType = field.type || 'string';
         const rawType = field.field_type || fieldType;
+        const definition = currentDefinition();
+        const valueMode = definition?.value_mode || 'single';
 
         const inputTypes = {
             string: 'text',
@@ -141,31 +181,47 @@ document.addEventListener('DOMContentLoaded', function () {
             time: 'time'
         };
 
-        const useSelect = rawType === 'select' || rawType === 'checkbox';
-        valueInput.disabled = useSelect;
-        valueInput.required = !useSelect;
+        const choices = rawType === 'checkbox'
+            ? [{value: 'true', label: 'Selected'}, {value: 'false', label: 'Not Selected'}]
+            : (field.options || []);
+        const hasConfiguredChoices = ['select', 'radio', 'checkbox'].includes(rawType);
+        const useMultiple = valueMode === 'multiple';
+        const useSelect = valueMode !== 'none' && valueMode !== 'multiple' && hasConfiguredChoices;
+        const useInput = valueMode !== 'none' && !useSelect && !useMultiple;
+
+        valueInput.disabled = !useInput;
+        valueInput.required = useInput;
         valueSelect.disabled = !useSelect;
         valueSelect.required = useSelect;
-        valueInput.classList.toggle('hidden', useSelect);
+        valueMultipleSelect.disabled = !useMultiple;
+        valueMultipleSelect.required = useMultiple;
+        valueInput.classList.toggle('hidden', !useInput);
         valueSelect.classList.toggle('hidden', !useSelect);
-        valueInput.type = inputTypes[fieldType] || 'text';
-        valueToInput.type = inputTypes[fieldType] || 'text';
+        valueMultipleSelect.classList.toggle('hidden', !useMultiple);
+        const inputType = rawType === 'email' ? 'email' : (inputTypes[fieldType] || 'text');
+        valueInput.type = inputType;
+        valueToInput.type = inputType;
         valueSelect.innerHTML = '';
-        if (useSelect) {
-            const empty = document.createElement('option');
-            empty.value = '';
-            empty.textContent = 'Select a value';
-            valueSelect.appendChild(empty);
+        valueMultipleSelect.innerHTML = '';
+        if (useSelect || useMultiple) {
+            if (useSelect) {
+                const empty = document.createElement('option');
+                empty.value = '';
+                empty.textContent = 'Select a value';
+                valueSelect.appendChild(empty);
+            }
 
-            const options = rawType === 'checkbox'
-                ? [{value: 'true', label: 'True'}, {value: 'false', label: 'False'}]
-                : (field.options || []);
-            options.forEach(item => {
+            choices.forEach(item => {
                 const option = document.createElement('option');
                 option.value = item.value;
                 option.textContent = item.label;
-                option.selected = String(item.value) === String(oldValue);
-                valueSelect.appendChild(option);
+                if (useSelect) {
+                    option.selected = String(item.value) === String(restoredValue);
+                    valueSelect.appendChild(option);
+                } else {
+                    option.selected = restoredValues.map(String).includes(String(item.value));
+                    valueMultipleSelect.appendChild(option);
+                }
             });
         }
 
@@ -208,15 +264,22 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function updateBetweenVisibility() {
-        const isBetween = operatorSelect.value === 'BETWEEN';
+        const definition = currentDefinition();
+        const valueMode = definition?.value_mode || 'single';
+        const usesValue = valueMode !== 'none';
+        const valueLabel = document.querySelector('label[for="condition_value_input"]');
 
-        valueToWrapper.classList.toggle('hidden', !isBetween);
-        valueToInput.required = isBetween;
+        valueLabel.classList.toggle('hidden', !usesValue);
+        valueToWrapper.classList.toggle('hidden', valueMode !== 'range');
+        valueToInput.disabled = valueMode !== 'range';
+        valueToInput.required = valueMode === 'range';
 
         updateValueInputType();
     }
 
     fieldSelect.addEventListener('change', function () {
+        restoredValue = '';
+        restoredValues = [];
         updateOperators();
     });
 

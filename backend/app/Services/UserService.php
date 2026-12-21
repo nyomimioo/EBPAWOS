@@ -9,6 +9,7 @@ use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\LookupValue;
 use App\Models\Position;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -20,26 +21,41 @@ use RuntimeException;
 class UserService implements UserServiceInterface
 {
     public function __construct(
-        protected UserRepositoryInterface $userRepository
+        protected UserRepositoryInterface $userRepository,
+        private readonly DataAccessScopeService $dataAccessScope
     ) {}
 
     public function getUsers(
+        User $viewer,
+        Role $selectedRole,
         string $search = '',
         ?int $departmentId = null,
         ?int $positionId = null,
-        ?int $accountStatusId = null
+        ?int $accountStatusId = null,
+        array $filters = []
     ): LengthAwarePaginator {
         return $this->userRepository->search(
+            $viewer,
+            $selectedRole,
             $search,
             $departmentId,
             $positionId,
-            $accountStatusId
+            $accountStatusId,
+            $filters
         );
     }
 
-    public function getUserDetails(int $id): User
+    public function getUserDetails(
+        int $id,
+        User $viewer,
+        Role $selectedRole
+    ): User
     {
-        return $this->userRepository->findWithDetails($id);
+        return $this->userRepository->findWithDetails(
+            $id,
+            $viewer,
+            $selectedRole
+        );
     }
 
     public function getAccountStatuses(): Collection
@@ -50,8 +66,20 @@ class UserService implements UserServiceInterface
     public function registerEmployee(
         array $data,
         User $actor,
+        Role $selectedRole,
         string $ipAddress
     ): User {
+        $authorizedDepartmentIds = $this->dataAccessScope
+            ->authorizedDepartmentIds($actor, $selectedRole);
+        if (
+            $authorizedDepartmentIds !== null
+            && ! in_array((int) $data['department_id'], $authorizedDepartmentIds, true)
+        ) {
+            throw ValidationException::withMessages([
+                'department_id' => 'You are not authorized to register employees in this Department.',
+            ]);
+        }
+
         $connection = DB::connection();
         $lockName = 'ebpawos_employee_number_generation';
         $lock = $connection->selectOne(

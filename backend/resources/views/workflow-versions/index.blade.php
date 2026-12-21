@@ -7,6 +7,12 @@
 @section('content')
 <div class="space-y-5">
 
+    @if(session('success'))
+    <div role="status" class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+        {{ session('success') }}
+    </div>
+    @endif
+
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         <p class="font-semibold">Unable to complete the workflow version action.</p>
@@ -97,8 +103,8 @@
                     <tr class="transition hover:bg-slate-50">
                         <td class="whitespace-nowrap px-5 py-4 text-sm font-semibold text-slate-800">
                             Version {{ $version->version_number }}
-                            <span class="mt-1 block text-xs font-normal text-slate-500">
-                                Form Schema:
+                            <span class="mt-1 block text-xs font-normal text-slate-600">
+                                Pinned Form Schema:
                                 @if($version->requestFormSchemaVersion)
                                     v{{ $version->requestFormSchemaVersion->version_number }}
                                     ({{ $version->requestFormSchemaVersion->status }})
@@ -106,6 +112,53 @@
                                     Not configured
                                 @endif
                             </span>
+
+                            @if($status === 'DRAFT' && (int) $version->instances_count === 0)
+                                @can('workflows.update')
+                                    @if($formSchemaVersions->isNotEmpty())
+                                    <form method="POST"
+                                        action="{{ route('workflows.versions.schema-pin.update', [$workflow, $version]) }}"
+                                        class="mt-3 flex max-w-md flex-col items-start gap-2 sm:flex-row sm:items-end">
+                                        @csrf
+                                        @method('PUT')
+                                        <div class="min-w-0 flex-1">
+                                            <label for="form-schema-version-{{ $version->id }}"
+                                                class="mb-1 block text-xs font-semibold text-slate-600">
+                                                Select a Published Form Schema
+                                            </label>
+                                            <select id="form-schema-version-{{ $version->id }}"
+                                                name="request_form_schema_version_id"
+                                                required
+                                                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+                                                <option value="">Choose a version</option>
+                                                @foreach($formSchemaVersions as $formSchemaVersion)
+                                                <option value="{{ $formSchemaVersion->id }}"
+                                                    @selected((int) $version->request_form_schema_version_id === (int) $formSchemaVersion->id)>
+                                                    Form Schema v{{ $formSchemaVersion->version_number }}
+                                                </option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <button type="submit"
+                                            class="inline-flex items-center justify-center rounded-lg border border-[#285CA3] px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                                            Save Pin
+                                        </button>
+                                    </form>
+                                    @else
+                                    <p class="mt-2 text-xs font-medium text-amber-700">
+                                        No usable Published Form Schema Versions are available for this Request Type.
+                                    </p>
+                                    @endif
+                                @endcan
+                            @elseif($status === 'DRAFT')
+                                <span class="mt-2 block text-xs font-medium text-amber-700">
+                                    Schema pin locked because this Workflow Version has already been used.
+                                </span>
+                            @else
+                                <span class="mt-2 block text-xs text-slate-500">
+                                    Published Workflow Version schema pins are immutable.
+                                </span>
+                            @endif
                         </td>
 
                         <td class="whitespace-nowrap px-5 py-4">

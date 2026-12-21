@@ -88,7 +88,7 @@ class DepartmentManagerAssignmentController extends Controller
             ->route('department-manager-assignments.index', [
                 'department_id' => $assignment->department_id,
             ])
-            ->with('success', 'Acting Department Manager assignment created.');
+            ->with('success', $this->systemMessageText('MANAGER_ACTING_ASSIGNMENT_CREATED'));
     }
 
     public function history(
@@ -156,7 +156,7 @@ class DepartmentManagerAssignmentController extends Controller
             ->route('department-manager-assignments.index', [
                 'department_id' => $assignment->department_id,
             ])
-            ->with('success', 'Acting Department Manager assignment revoked.');
+            ->with('success', $this->systemMessageText('MANAGER_ACTING_ASSIGNMENT_REVOKED'));
     }
 
     private function authorizeSystemAdministrator(

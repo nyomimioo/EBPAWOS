@@ -6,10 +6,13 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class MaximumLeaveDurationSettingTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -23,6 +26,7 @@ class MaximumLeaveDurationSettingTest extends TestCase
         DB::purge('sqlite');
 
         $this->createSchema();
+        $this->createSystemMessageFixtures();
     }
 
     public function test_selected_system_administrator_can_view_and_initialize_setting(): void

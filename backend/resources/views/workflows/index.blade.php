@@ -35,34 +35,63 @@
         </div>
     @endif
 
-    {{-- Search --}}
-    <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <form method="GET" action="{{ route('workflows.index') }}"
-            class="flex flex-col gap-3 sm:flex-row">
-            <div class="flex-1">
-
-                <input
-                    type="text"
-                    id="search"
-                    name="search"
-                    value="{{ $search }}"
-                    placeholder="Search by workflow name, description, or request type..."
-                    class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-            </div>
-
-            <div class="flex items-end gap-2">
-                <button type="submit"
-                    class="rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
-                    Search
-                </button>
-
-                <a href="{{ route('workflows.index') }}"
-                    class="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
-                    Reset
-                </a>
-            </div>
-        </form>
-    </div>
+    <x-filters.form action="{{ route('workflows.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+        <x-filters.search
+            :value="$filters['search'] ?? ''"
+            placeholder="Search workflow name, description, or request type..." />
+        <x-filters.select
+            name="request_type_id"
+            label="Request Type"
+            all-label="All Request Types"
+            option-label="type_name"
+            :options="$requestTypes"
+            :value="$filters['request_type_id'] ?? ''" />
+        <x-filters.select
+            name="status_id"
+            label="Workflow Status"
+            all-label="All Statuses"
+            :options="$workflowStatuses"
+            :value="$filters['status_id'] ?? ''" />
+        <x-filters.select
+            name="version_number"
+            label="Version"
+            all-label="All Versions"
+            :options="collect($versionNumbers)->map(fn ($number) => ['id' => $number, 'label' => 'Version '.$number])"
+            :value="$filters['version_number'] ?? ''" />
+        <x-filters.select
+            name="publication_status_id"
+            label="Publication Status"
+            all-label="All Publication Statuses"
+            :options="$publicationStatuses"
+            :value="$filters['publication_status_id'] ?? ''" />
+        <x-filters.date-range
+            :from="$filters['date_from'] ?? ''"
+            :to="$filters['date_to'] ?? ''" />
+        <x-filters.select
+            name="sort_by"
+            label="Sort By"
+            all-label="Default Sort"
+            :options="[
+                ['id' => 'workflow_name', 'label' => 'Workflow Name'],
+                ['id' => 'created_at', 'label' => 'Created'],
+                ['id' => 'status_id', 'label' => 'Status'],
+            ]"
+            :value="$filters['sort_by'] ?? ''" />
+        <x-filters.select
+            name="sort_direction"
+            label="Direction"
+            all-label="Default Direction"
+            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
+            :value="$filters['sort_direction'] ?? ''" />
+        <x-filters.page-size :value="$filters['per_page'] ?? 15" />
+        <div class="flex items-end gap-2">
+            <x-filters.apply>Apply</x-filters.apply>
+            <x-filters.reset
+                href="{{ route('workflows.index') }}"
+                :active="count($activeFilterLabels) > 0">Reset</x-filters.reset>
+        </div>
+    </x-filters.form>
+    <x-filters.active :filters="$activeFilterLabels" />
 
     {{-- Workflow Table --}}
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -72,7 +101,7 @@
                     Workflow List
                 </h2>
                 <p class="mt-1 text-xs text-slate-500">
-                    {{ $workflows->count() }} workflow(s) found
+                    {{ $workflows->total() }} workflow(s) found
                 </p>
             </div>
         </div>
@@ -234,6 +263,11 @@
                 </tbody>
             </table>
         </div>
+        @if($workflows->hasPages())
+            <div class="border-t border-slate-100 px-5 py-4">
+                {{ $workflows->links() }}
+            </div>
+        @endif
     </div>
 </div>
 @endsection

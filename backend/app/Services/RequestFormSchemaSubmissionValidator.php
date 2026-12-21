@@ -6,6 +6,7 @@ use App\Models\RequestFormField;
 use App\Models\Request as EmployeeRequest;
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
+use App\Support\RequestForms\ComputedFieldCalculatorRegistry;
 use App\Support\RequestForms\RequestFormFieldTypes;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -16,6 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class RequestFormSchemaSubmissionValidator
 {
+    public function __construct(
+        private readonly ComputedFieldCalculatorRegistry $calculatorRegistry
+    ) {}
+
     public function publishedVersionFor(RequestType $requestType): ?RequestFormSchemaVersion
     {
         return RequestFormSchemaVersion::query()
@@ -63,7 +68,12 @@ class RequestFormSchemaSubmissionValidator
             return false;
         }
 
-        return $version->fields->every(function (RequestFormField $field): bool {
+        $dateInputFieldKeys = $fields
+            ->filter(fn (RequestFormField $field): bool => $field->field_type === 'date')
+            ->pluck('field_key')
+            ->all();
+
+        return $version->fields->every(function (RequestFormField $field) use ($dateInputFieldKeys): bool {
             if (
                 ! in_array($field->field_type, RequestFormFieldTypes::values(), true)
                 || ! in_array($field->source, ['INPUT', 'COMPUTED'], true)
@@ -71,8 +81,17 @@ class RequestFormSchemaSubmissionValidator
                 return false;
             }
 
+            if ($field->source === 'COMPUTED') {
+                return $this->calculatorRegistry->supports((string) $field->calculator_key)
+                    && $this->calculatorRegistry->configurationIsValid(
+                        (string) $field->calculator_key,
+                        $field->validation_config ?? [],
+                        $dateInputFieldKeys
+                    );
+            }
+
             return $field->source !== 'INPUT'
-                || $field->field_type !== 'select'
+                || ! in_array($field->field_type, ['select', 'radio'], true)
                 || $field->options->contains(
                     fn ($option): bool => $option->is_active
                 );
@@ -113,6 +132,7 @@ class RequestFormSchemaSubmissionValidator
                 [$presence, 'string'],
                 $this->textLengthRules($config)
             ),
+            'email' => [$presence, 'string', 'email', 'max:255'],
             'integer' => [$presence, 'integer', $this->numericValueRule($field, true)],
             'decimal' => [$presence, 'numeric', $this->numericValueRule($field, false)],
             'date' => [
@@ -125,7 +145,7 @@ class RequestFormSchemaSubmissionValidator
                 'date_format:H:i',
                 $this->dateTimeRangeRule($field, 'H:i'),
             ],
-            'select' => [
+            'select', 'radio' => [
                 $presence,
                 'string',
                 Rule::in($field->options->where('is_active', true)

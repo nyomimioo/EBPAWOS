@@ -27,4 +27,9 @@ class AuditLogService implements AuditLogServiceInterface
     {
         return $this->auditLogRepository->getActions($module);
     }
+
+    public function getActors(): Collection
+    {
+        return $this->auditLogRepository->getActors();
+    }
 }

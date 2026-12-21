@@ -4,12 +4,24 @@ namespace App\Services;
 
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
+use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleSet;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Facades\Schema;
 
 class WorkflowReleaseResolver
 {
+    public function isReadyForNewSubmissions(RequestType $requestType): bool
+    {
+        if (! $requestType->is_active) {
+            return false;
+        }
+
+        $version = $this->publishedWorkflowVersionFor($requestType);
+
+        return $version !== null && $this->hasUsableApprovalRoutes($version);
+    }
+
     public function publishedWorkflowVersionFor(RequestType $requestType): ?WorkflowVersion
     {
         if (! $this->hasCompleteFormSchemaPinConfiguration()) {
@@ -62,6 +74,62 @@ class WorkflowReleaseResolver
         $version = $this->publishedWorkflowVersionFor($requestType);
 
         return $version?->requestFormSchemaVersion;
+    }
+
+    private function hasUsableApprovalRoutes(WorkflowVersion $version): bool
+    {
+        if (! Schema::hasTable('approval_routes')) {
+            return $version->steps()->exists();
+        }
+
+        if (
+            ! Schema::hasColumn('workflow_steps', 'approval_route_id')
+            || ! Schema::hasColumn('workflow_steps', 'route_step_order')
+            || ! Schema::hasTable('workflow_rules')
+            || ! Schema::hasColumn('workflow_rules', 'target_approval_route_id')
+        ) {
+            return false;
+        }
+
+        $routes = $version->approvalRoutes()->get();
+        $activeRoutes = $routes->where('is_active', true);
+        $defaultRoutes = $routes->where('is_default', true);
+
+        if (
+            $activeRoutes->isEmpty()
+            || $defaultRoutes->count() !== 1
+            || ! $defaultRoutes->first()->is_active
+        ) {
+            return false;
+        }
+
+        foreach ($activeRoutes as $route) {
+            $steps = $version->steps()
+                ->where('approval_route_id', $route->id)
+                ->orderBy('route_step_order')
+                ->get(['id', 'route_step_order']);
+
+            if ($steps->isEmpty()) {
+                return false;
+            }
+
+            foreach ($steps->values() as $index => $step) {
+                if ((int) $step->route_step_order !== $index + 1) {
+                    return false;
+                }
+            }
+        }
+
+        $activeRouteIds = $activeRoutes->pluck('id')->all();
+
+        return ! WorkflowRule::query()
+            ->where('workflow_version_id', $version->id)
+            ->where('is_active', true)
+            ->where(function ($query) use ($activeRouteIds): void {
+                $query->whereNull('target_approval_route_id')
+                    ->orWhereNotIn('target_approval_route_id', $activeRouteIds);
+            })
+            ->exists();
     }
 
     private function hasCompleteFormSchemaPinConfiguration(): bool

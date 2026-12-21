@@ -1,6 +1,58 @@
 import './bootstrap';
 
+const alertStyles = {
+    success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+    error: 'border-red-200 bg-red-50 text-red-800',
+    warning: 'border-amber-200 bg-amber-50 text-amber-900',
+    info: 'border-blue-200 bg-blue-50 text-blue-900',
+};
+
+window.EBPAWOSMessages = {
+    show({ type = 'info', title = '', message = '', container = document.body } = {}) {
+        const normalizedType = String(type).toLowerCase();
+        const alertType = Object.prototype.hasOwnProperty.call(alertStyles, normalizedType)
+            ? normalizedType
+            : 'info';
+        const alert = document.createElement('div');
+        alert.className = `mb-4 flex items-start justify-between gap-4 rounded-lg border px-4 py-3 text-sm ${alertStyles[alertType]}`;
+        alert.setAttribute('role', alertType === 'error' ? 'alert' : 'status');
+        alert.setAttribute('aria-live', alertType === 'error' ? 'assertive' : 'polite');
+        alert.dataset.systemMessage = '';
+        alert.dataset.messageType = alertType;
+
+        const content = document.createElement('div');
+        content.className = 'min-w-0 flex-1';
+        if (title) {
+            const heading = document.createElement('p');
+            heading.className = 'font-semibold';
+            heading.textContent = String(title);
+            content.appendChild(heading);
+        }
+
+        const body = document.createElement('p');
+        body.className = title ? 'mt-1' : '';
+        body.textContent = String(message);
+        content.appendChild(body);
+
+        const dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.className = 'shrink-0 rounded p-1 opacity-70 transition hover:bg-black/5 hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-current';
+        dismiss.setAttribute('aria-label', 'Dismiss alert');
+        dismiss.textContent = '×';
+        dismiss.addEventListener('click', () => alert.remove(), { once: true });
+
+        alert.append(content, dismiss);
+        container.appendChild(alert);
+        return alert;
+    },
+};
+
 document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('click', (event) => {
+        const dismissButton = event.target.closest('[data-dismiss-alert]');
+        dismissButton?.closest('[data-system-message]')?.remove();
+    });
+
     const addressFields = [
         {
             id: 'country_id',

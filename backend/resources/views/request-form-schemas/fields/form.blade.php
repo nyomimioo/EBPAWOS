@@ -19,6 +19,10 @@
         </a>
         <h1 class="mt-2 text-2xl font-bold text-[#142D4E]">{{ $editing ? 'Edit Form Field' : 'Add Form Field' }}</h1>
         <p class="mt-1 text-sm text-slate-500">{{ $requestType->type_name }} · Draft schema version {{ $schemaVersion->version_number }}</p>
+        <p class="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            This draft field is not available to workflow conditions yet. Save the fields, publish this form schema,
+            then create a new workflow version to pin it. Existing workflow versions keep their original schema.
+        </p>
     </div>
 
     @if($errors->any())
@@ -74,11 +78,41 @@
 
         <label id="calculator-key-wrap" class="hidden block">
             <span class="mb-1.5 block text-sm font-semibold text-slate-700">Calculator key</span>
-            <input id="calculator-key" name="calculator_key" value="{{ old('calculator_key', $field?->calculator_key) }}" maxlength="100"
-                pattern="[a-z][a-z0-9_]*"
+            <select id="calculator-key" name="calculator_key"
                 class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
-            <span class="mt-1 block text-xs text-amber-700">Use a registry key only. Executable expressions are not accepted; publishing is blocked until that calculator is registered.</span>
+                <option value="">Choose a calculator</option>
+                @foreach($calculatorKeys as $calculatorKey)
+                <option value="{{ $calculatorKey }}" @selected(old('calculator_key', $field?->calculator_key) === $calculatorKey)>
+                    {{ str($calculatorKey)->replace('_', ' ')->title() }}
+                </option>
+                @endforeach
+            </select>
+            <span class="mt-1 block text-xs text-slate-500">Computed fields are evaluated from configured input fields and are not submitted by employees.</span>
         </label>
+
+        <section id="date-duration-settings" class="hidden space-y-3 rounded-lg border border-slate-200 p-4">
+            <div>
+                <h2 class="text-sm font-semibold text-slate-800">Date duration inputs</h2>
+                <p class="mt-1 text-xs text-slate-500">The result is the inclusive number of calendar days between these Date fields.</p>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+                @foreach(['start_field' => 'Start date field', 'end_field' => 'End date field'] as $configKey => $configLabel)
+                <label class="block">
+                    <span class="mb-1 block text-xs font-medium text-slate-600">{{ $configLabel }}</span>
+                    <select name="validation_config[{{ $configKey }}]" data-duration-config
+                        class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">Choose a Date field</option>
+                        @foreach($dateFields as $dateField)
+                        <option value="{{ $dateField->field_key }}"
+                            @selected(old("validation_config.{$configKey}", $validationConfig[$configKey] ?? '') === $dateField->field_key)>
+                            {{ $dateField->label }} ({{ $dateField->field_key }})
+                        </option>
+                        @endforeach
+                    </select>
+                </label>
+                @endforeach
+            </div>
+        </section>
 
         <div class="grid gap-5 sm:grid-cols-2">
             <label class="block">
@@ -129,8 +163,8 @@
         <section id="options-section" class="space-y-3 rounded-lg border border-slate-200 p-4">
             <div class="flex items-start justify-between gap-3">
                 <div>
-                    <h2 class="text-sm font-semibold text-slate-800">Dropdown options</h2>
-                    <p class="mt-1 text-xs text-slate-500">Required for Dropdown fields. Option values must be unique.</p>
+                    <h2 class="text-sm font-semibold text-slate-800">Choice options</h2>
+                    <p class="mt-1 text-xs text-slate-500">Dropdown and Radio fields need at least one option. Enter a unique stored value and its display label.</p>
                 </div>
                 <button id="add-option" type="button" class="shrink-0 rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                     Add option
@@ -143,9 +177,13 @@
                         class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
                     <input name="options[{{ $index }}][label]" value="{{ $option['label'] ?? '' }}" maxlength="150" placeholder="Display label"
                         class="rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                    <button type="button" class="remove-option rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">
-                        Remove
-                    </button>
+                    <div class="flex gap-1">
+                        <button type="button" class="move-option-up rounded-md border border-slate-300 px-2 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label="Move option up">Up</button>
+                        <button type="button" class="move-option-down rounded-md border border-slate-300 px-2 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label="Move option down">Down</button>
+                        <button type="button" class="remove-option rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">
+                            Remove
+                        </button>
+                    </div>
                 </div>
                 @endforeach
             </div>
@@ -172,11 +210,29 @@
         const validationSection = document.getElementById('validation-settings');
         const calculatorWrap = document.getElementById('calculator-key-wrap');
         const calculatorKey = document.getElementById('calculator-key');
+        const dateDurationSettings = document.getElementById('date-duration-settings');
         let nextIndex = optionList.querySelectorAll('.option-row').length;
+
+        function addOptionRow() {
+            const row = document.createElement('div');
+            row.className = 'option-row grid gap-2 sm:grid-cols-[1fr_1fr_auto]';
+            row.innerHTML = '<input name="options[' + nextIndex + '][value]" maxlength="100" placeholder="Stored value" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">' +
+                '<input name="options[' + nextIndex + '][label]" maxlength="150" placeholder="Display label" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">' +
+                '<div class="flex gap-1">' +
+                '<button type="button" class="move-option-up rounded-md border border-slate-300 px-2 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label="Move option up">Up</button>' +
+                '<button type="button" class="move-option-down rounded-md border border-slate-300 px-2 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label="Move option down">Down</button>' +
+                '<button type="button" class="remove-option rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">Remove</button>' +
+                '</div>';
+            nextIndex += 1;
+            optionList.appendChild(row);
+        }
 
         function updateFieldControls() {
             const computed = source.value === 'COMPUTED';
-            const dropdown = type.value === 'select' && !computed;
+            const dropdown = ['select', 'radio'].includes(type.value) && !computed;
+            if (dropdown && !optionList.querySelector('.option-row')) {
+                addOptionRow();
+            }
             validationSection.classList.toggle('opacity-50', computed);
             validationSection.querySelectorAll('[data-supported-types]').forEach(function (controlGroup) {
                 const supportedTypes = controlGroup.dataset.supportedTypes.split(',');
@@ -187,33 +243,48 @@
                 });
             });
             optionsSection.classList.toggle('opacity-50', !dropdown);
-            optionList.querySelectorAll('input, button').forEach(function (control) {
-                control.disabled = !dropdown;
+            optionList.querySelectorAll('input').forEach(function (input) {
+                input.disabled = !dropdown;
+                input.required = dropdown;
+            });
+            optionList.querySelectorAll('button').forEach(function (button) {
+                button.disabled = !dropdown;
             });
             document.getElementById('add-option').disabled = !dropdown;
             calculatorWrap.classList.toggle('hidden', !computed);
             calculatorKey.disabled = !computed;
+            const dateDuration = computed && calculatorKey.value === 'date_duration_days';
+            dateDurationSettings.classList.toggle('hidden', !dateDuration);
+            dateDurationSettings.querySelectorAll('[data-duration-config]').forEach(function (control) {
+                control.disabled = !dateDuration;
+            });
         }
 
         document.getElementById('add-option').addEventListener('click', function () {
-            const row = document.createElement('div');
-            row.className = 'option-row grid gap-2 sm:grid-cols-[1fr_1fr_auto]';
-            row.innerHTML = '<input name="options[' + nextIndex + '][value]" maxlength="100" placeholder="Stable value" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">' +
-                '<input name="options[' + nextIndex + '][label]" maxlength="150" placeholder="Display label" class="rounded-lg border border-slate-300 px-3 py-2 text-sm">' +
-                '<button type="button" class="remove-option rounded-md border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">Remove</button>';
-            nextIndex += 1;
-            optionList.appendChild(row);
+            addOptionRow();
             updateFieldControls();
         });
 
         optionList.addEventListener('click', function (event) {
-            if (event.target.closest('.remove-option')) {
-                event.target.closest('.option-row').remove();
+            const button = event.target.closest('button');
+            const row = button?.closest('.option-row');
+            if (!row) {
+                return;
             }
+
+            if (button.classList.contains('remove-option')) {
+                row.remove();
+            } else if (button.classList.contains('move-option-up') && row.previousElementSibling) {
+                optionList.insertBefore(row, row.previousElementSibling);
+            } else if (button.classList.contains('move-option-down') && row.nextElementSibling) {
+                optionList.insertBefore(row.nextElementSibling, row);
+            }
+            updateFieldControls();
         });
 
         type.addEventListener('change', updateFieldControls);
         source.addEventListener('change', updateFieldControls);
+        calculatorKey.addEventListener('change', updateFieldControls);
         updateFieldControls();
     }());
 </script>

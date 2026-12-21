@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Contracts\DepartmentRepositoryInterface;
+use App\Filters\DepartmentFilter;
 use App\Models\Department;
 use Illuminate\Support\Collection;
 
@@ -15,18 +16,14 @@ class DepartmentRepository extends BaseRepository implements DepartmentRepositor
 
     public function search(string $search = ''): Collection
     {
-        return $this->model->newQuery()
-            ->with(['mergedIntoDepartment'])
-            ->withCount(['users', 'requests'])
-            ->when(trim($search) !== '', function ($query) use ($search) {
-                $search = trim($search);
+        $filter = new DepartmentFilter;
+        $filters = ['search' => $search];
 
-                $query->where(function ($query) use ($search) {
-                    $query->where('department_name', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%");
-                });
-            })
-            ->orderBy('department_name')
-            ->get();
+        return $filter->sort(
+            $filter->filter($this->model->newQuery()
+                ->with(['mergedIntoDepartment'])
+                ->withCount(['users', 'requests']), $filters),
+            ['sort_by' => 'department_name']
+        )->get();
     }
 }

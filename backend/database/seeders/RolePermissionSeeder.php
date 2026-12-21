@@ -56,6 +56,9 @@ class RolePermissionSeeder extends Seeder
                 'audit-logs.view',
                 'system-settings.view',
                 'system-settings.update',
+                'system-messages.view',
+                'system-messages.create',
+                'system-messages.update',
             ],
 
             'Employee/Requester' => [

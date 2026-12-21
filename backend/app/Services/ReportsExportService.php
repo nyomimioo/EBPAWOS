@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\ReportsExportServiceInterface;
 use App\Contracts\ReportsServiceInterface;
+use App\Models\Role;
 use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
@@ -21,10 +22,15 @@ class ReportsExportService implements ReportsExportServiceInterface
 
     public function export(
         User $user,
+        Role $selectedRole,
         array $filters,
         string $format
     ): mixed {
-        $reportData = $this->reportsService->getReportData($user, $filters);
+        $reportData = $this->reportsService->getReportData(
+            $user,
+            $selectedRole,
+            $filters
+        );
 
         $filename = 'ebpawos-report-' . now()->format('Ymd-His');
 

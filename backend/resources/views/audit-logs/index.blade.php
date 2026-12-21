@@ -32,121 +32,58 @@
         </span>
     </div>
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div class="mb-4">
-            <h2 class="font-semibold text-[#142D4E]">Filter Audit Records</h2>
-            <p class="mt-1 text-xs text-slate-500">
-                Search activities or narrow the results using the available filters.
-            </p>
+    <x-filters.form action="{{ route('audit-logs.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+        <x-filters.search
+            :value="$filters['search']"
+            placeholder="Search actor, action, description, target, or IP address..." />
+        <x-filters.select
+            name="module"
+            label="Module"
+            all-label="All Modules"
+            :options="collect($modules)->map(fn ($module) => ['id' => $module, 'label' => $moduleLabels[$module] ?? ucwords(strtolower(str_replace('_', ' ', $module)))])"
+            :value="$filters['module']"
+            onchange="this.form.elements['action'].value = ''; this.form.submit();" />
+        <x-filters.select
+            name="action"
+            label="Action"
+            all-label="All Actions"
+            :options="collect($actions)->map(fn ($action) => ['id' => $action, 'label' => ucwords(strtolower(str_replace('_', ' ', $action)))])"
+            :value="$filters['action']" />
+        <x-filters.select
+            name="actor_id"
+            label="Actor"
+            all-label="All Actors"
+            option-label="name"
+            :options="$actors"
+            :value="$filters['actor_id']" />
+        <x-filters.date-range
+            :from="$filters['date_from']"
+            :to="$filters['date_to']" />
+        <x-filters.select
+            name="sort_by"
+            label="Sort By"
+            all-label="Default Sort"
+            :options="[
+                ['id' => 'created_at', 'label' => 'Timestamp'],
+                ['id' => 'action', 'label' => 'Action'],
+                ['id' => 'module', 'label' => 'Module'],
+            ]"
+            :value="$filters['sort_by']" />
+        <x-filters.select
+            name="sort_direction"
+            label="Direction"
+            all-label="Default Direction"
+            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
+            :value="$filters['sort_direction']" />
+        <x-filters.page-size :value="$filters['per_page']" />
+        <div class="flex items-end gap-2">
+            <x-filters.apply>Apply Filters</x-filters.apply>
+            <x-filters.reset
+                href="{{ route('audit-logs.index') }}"
+                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
         </div>
-
-        <form method="GET" action="{{ route('audit-logs.index') }}" class="space-y-4">
-
-            <div>
-                <label for="search" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                    Search
-                </label>
-                <div class="relative">
-                    <svg class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <circle cx="11" cy="11" r="7" />
-                        <path stroke-linecap="round" d="m16 16 4 4" />
-                    </svg>
-                    <input
-                        id="search"
-                        type="text"
-                        name="search"
-                        value="{{ $filters['search'] }}"
-                        maxlength="255"
-                        placeholder="Search actor, employee number, action, description, target or IP address..."
-                        class="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-
-                <div>
-                    <label for="module" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Module
-                    </label>
-                    <select
-                        id="module"
-                        name="module"
-                        onchange="this.form.elements['action'].value = ''; this.form.submit();"
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                        <option value="">All Modules</option>
-                        @foreach($modules as $module)
-                        <option value="{{ $module }}" @selected($filters['module'] === $module)>
-                            {{ $moduleLabels[$module] ?? ucwords(strtolower(str_replace('_', ' ', $module))) }}
-                        </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div>
-                    <label for="action" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Action
-                    </label>
-                    <select
-                        id="action"
-                        name="action"
-                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                        <option value="">All Actions</option>
-                        @foreach($actions as $action)
-                        <option value="{{ ucwords(strtolower(str_replace('_', ' ', $action))) }}" @selected($filters['action'] === $action)>
-                            {{ ucwords(strtolower(str_replace('_', ' ', $action))) }}
-                        </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div>
-                    <label for="date_from" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Date From
-                    </label>
-                    <input
-                        id="date_from"
-                        type="date"
-                        name="date_from"
-                        value="{{ $filters['date_from'] }}"
-                        max="{{ $filters['date_to'] ?: '' }}"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                </div>
-
-                <div>
-                    <label for="date_to" class="mb-1.5 block text-xs font-semibold text-slate-600">
-                        Date To
-                    </label>
-                    <input
-                        id="date_to"
-                        type="date"
-                        name="date_to"
-                        value="{{ $filters['date_to'] }}"
-                        min="{{ $filters['date_from'] ?: '' }}"
-                        class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-                </div>
-
-            </div>
-
-            <div class="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center">
-                <button type="submit"
-                    class="inline-flex items-center justify-center gap-2 rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
-                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <circle cx="11" cy="11" r="7" />
-                        <path stroke-linecap="round" d="m16 16 4 4" />
-                    </svg>
-                    Apply Filters
-                </button>
-
-                @if(collect($filters)->contains(fn ($value) => $value !== ''))
-                <a href="{{ route('audit-logs.index') }}"
-                    class="rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-600 transition hover:bg-slate-50">
-                    Clear Filters
-                </a>
-                @endif
-            </div>
-
-        </form>
-    </div>
+    </x-filters.form>
+    <x-filters.active :filters="$activeFilterLabels" />
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
 

@@ -46,15 +46,14 @@ class NotifySystemAdministratorsOfEmployeeRegistration
         }
 
         foreach ($recipients as $recipient) {
-            $this->notificationService->createForUser(
+            $this->notificationService->createForUserWithSystemMessage(
                 $recipient,
                 'EMPLOYEE_REGISTERED',
-                'New employee registered',
-                sprintf(
-                    '%s (%s) is registered and awaiting company email setup.',
-                    $employee->name,
-                    $employee->employee_number
-                ),
+                'EMPLOYEE_REGISTERED_NOTICE',
+                [
+                    'name' => $employee->name,
+                    'employee_number' => $employee->employee_number,
+                ],
                 User::class,
                 (int) $employee->id
             );

@@ -152,7 +152,7 @@ class OfficerActingAssignmentController extends Controller
 
         return redirect()
             ->route('officer-acting-assignments.responsibilities', ['department_id' => $departmentId])
-            ->with('success', 'Officer Primary and Backup responsibilities saved.');
+            ->with('success', $this->systemMessageText('OFFICER_RESPONSIBILITIES_SAVED'));
     }
 
     public function store(StoreOfficerActingAssignmentRequest $request): RedirectResponse
@@ -164,7 +164,7 @@ class OfficerActingAssignmentController extends Controller
         );
         return redirect()
             ->route('officer-acting-assignments.index', ['department_id' => $assignment->department_id])
-            ->with('success', 'Officer Acting assignment created.');
+            ->with('success', $this->systemMessageText('OFFICER_ACTING_ASSIGNMENT_CREATED'));
     }
 
     public function history(Request $request, OfficerActingAssignment $assignment): View
@@ -204,7 +204,7 @@ class OfficerActingAssignmentController extends Controller
         );
         return redirect()
             ->route('officer-acting-assignments.index', ['department_id' => $assignment->department_id])
-            ->with('success', 'Officer Acting assignment revoked.');
+            ->with('success', $this->systemMessageText('OFFICER_ACTING_ASSIGNMENT_REVOKED'));
     }
 
     private function authorizeManager(Request $request, string $permission): void

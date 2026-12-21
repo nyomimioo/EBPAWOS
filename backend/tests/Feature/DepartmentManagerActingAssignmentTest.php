@@ -10,15 +10,19 @@ use App\Models\User;
 use App\Models\WorkflowStep;
 use App\Services\WorkflowStepAssigneeEligibility;
 use App\Services\WorkflowStepAssigneeResolver;
+use App\Services\DataAccessScopeService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class DepartmentManagerActingAssignmentTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     private ?User $admin = null;
 
     private int $adminRoleId = 1;
@@ -36,6 +40,7 @@ class DepartmentManagerActingAssignmentTest extends TestCase
         DB::purge('sqlite');
 
         $this->createSchema();
+        $this->createSystemMessageFixtures();
         $this->seedBaseRecords();
     }
 
@@ -240,6 +245,7 @@ class DepartmentManagerActingAssignmentTest extends TestCase
     {
         $target = $this->createUser([2], 1);
         $this->createActing($target);
+        $role = Role::query()->findOrFail(2);
 
         $resolved = app(WorkflowStepAssigneeResolver::class)->resolve(
             $this->workflowStep(),
@@ -247,6 +253,44 @@ class DepartmentManagerActingAssignmentTest extends TestCase
         );
 
         $this->assertSame($target->id, $resolved->id);
+        $this->assertSame(
+            [1],
+            app(WorkflowStepAssigneeEligibility::class)
+                ->authorizedDepartmentIdsFor($target, $role)
+        );
+        $this->assertSame(
+            [],
+            app(WorkflowStepAssigneeEligibility::class)
+                ->authorizedDepartmentIdsFor($this->primary(), $role)
+        );
+    }
+
+    public function test_employee_scope_follows_the_current_department_manager_authority(): void
+    {
+        $actingManager = $this->createUser([2], 1);
+        $this->createActing($actingManager);
+        $administrator = $this->admin();
+        $insideDepartment = $this->createUser([3], 1);
+        $outsideDepartment = $this->createUser([3], 2);
+        $managerRole = Role::query()->findOrFail(2);
+        $scopes = app(DataAccessScopeService::class);
+
+        $this->assertSame(
+            [],
+            $scopes->employees($this->primary(), $managerRole)->pluck('id')->all()
+        );
+        $this->assertSame(
+            [2, $actingManager->id, $administrator->id, $insideDepartment->id],
+            $scopes
+                ->employees($actingManager, $managerRole)
+                ->orderBy('id')
+                ->pluck('id')
+                ->all()
+        );
+        $this->assertNotContains(
+            $outsideDepartment->id,
+            $scopes->employees($actingManager, $managerRole)->pluck('id')->all()
+        );
     }
 
     public function test_primary_authority_resumes_after_expiry(): void
@@ -257,6 +301,7 @@ class DepartmentManagerActingAssignmentTest extends TestCase
             now()->subDays(2)->startOfHour(),
             now()->subDay()->startOfHour()
         );
+        $role = Role::query()->findOrFail(2);
 
         $resolved = app(WorkflowStepAssigneeResolver::class)->resolve(
             $this->workflowStep(),
@@ -264,6 +309,16 @@ class DepartmentManagerActingAssignmentTest extends TestCase
         );
 
         $this->assertSame($this->primary()->id, $resolved->id);
+        $this->assertSame(
+            [1],
+            app(WorkflowStepAssigneeEligibility::class)
+                ->authorizedDepartmentIdsFor($this->primary(), $role)
+        );
+        $this->assertSame(
+            [],
+            app(WorkflowStepAssigneeEligibility::class)
+                ->authorizedDepartmentIdsFor($target, $role)
+        );
     }
 
     public function test_primary_authority_resumes_after_revocation(): void

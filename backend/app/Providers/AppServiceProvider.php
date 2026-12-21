@@ -37,6 +37,7 @@ use App\Contracts\NotificationRepositoryInterface;
 use App\Contracts\NotificationServiceInterface;
 use App\Contracts\UserRepositoryInterface;
 use App\Contracts\UserServiceInterface;
+use App\Models\SystemMessage;
 
 use App\Repositories\AddressLocationRepository;
 use App\Repositories\AuditLogRepository;
@@ -74,6 +75,7 @@ use App\Services\WorkflowRuleConditionService;
 use App\Services\WorkflowRuleEvaluatorService;
 use App\Services\NotificationService;
 use App\Services\UserService;
+use App\Policies\SystemMessagePolicy;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -149,9 +151,25 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Gate::policy(SystemMessage::class, SystemMessagePolicy::class);
+
         Gate::before(function ($user, string $ability) {
             if (! str_contains($ability, '.')) {
                 return null;
+            }
+
+            if (
+                str_starts_with($ability, 'approvals.')
+                && $user->hasSelectedRole('System Administrator')
+            ) {
+                return false;
+            }
+
+            if (
+                str_starts_with($ability, 'system-messages.')
+                && ! $user->hasSelectedRole('System Administrator')
+            ) {
+                return false;
             }
 
             return $user->hasPermission($ability);
@@ -160,13 +178,18 @@ class AppServiceProvider extends ServiceProvider
         View::composer('layouts.app', function ($view) {
             $user = Auth::user();
             $unreadNotificationCount = 0;
+            $systemMessages = app(\App\Services\SystemMessageService::class);
 
             if ($user && Gate::forUser($user)->allows('notifications.view')) {
                 $unreadNotificationCount = app(NotificationServiceInterface::class)
                     ->getUnreadNotificationCountForUser((int) $user->getAuthIdentifier());
             }
 
-            $view->with('unreadNotificationCount', $unreadNotificationCount);
+            $view->with([
+                'unreadNotificationCount' => $unreadNotificationCount,
+                'systemMessageLocales' => $systemMessages->supportedLocales(),
+                'selectedSystemMessageLocale' => $systemMessages->currentLocale(),
+            ]);
         });
 
         RateLimiter::for('login', function (Request $request) {

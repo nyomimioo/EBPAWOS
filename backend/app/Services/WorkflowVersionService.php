@@ -23,7 +23,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 class WorkflowVersionService implements WorkflowVersionServiceInterface
@@ -35,6 +34,140 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
     public function getVersions(int $workflowId): Collection
     {
         return $this->workflowVersionRepository->getByWorkflow($workflowId);
+    }
+
+    public function availableFormSchemaVersions(Workflow $workflow): Collection
+    {
+        $this->assertFormSchemaPinConfiguration();
+
+        $schemaValidator = app(RequestFormSchemaSubmissionValidator::class);
+
+        return RequestFormSchemaVersion::query()
+            ->where('status', RequestFormSchemaVersion::STATUS_PUBLISHED)
+            ->whereNotNull('published_at')
+            ->where('published_at', '<=', now())
+            ->whereHas('schema', fn ($query) => $query->where(
+                'request_type_id',
+                $workflow->request_type_id
+            ))
+            ->with('schema', 'fields.options')
+            ->orderByDesc('version_number')
+            ->get()
+            ->filter(fn (RequestFormSchemaVersion $version): bool => $schemaValidator
+                ->isUsable($version))
+            ->values();
+    }
+
+    public function pinFormSchemaVersion(
+        Workflow $workflow,
+        WorkflowVersion $version,
+        int $schemaVersionId,
+        User $actor,
+        ?string $ipAddress = null
+    ): WorkflowVersion {
+        return DB::transaction(function () use (
+            $workflow,
+            $version,
+            $schemaVersionId,
+            $actor,
+            $ipAddress
+        ): WorkflowVersion {
+            $this->assertFormSchemaPinConfiguration();
+
+            if (! Schema::hasTable('workflow_instances')) {
+                throw ValidationException::withMessages([
+                    'version' => 'Workflow usage cannot be checked because workflow instance records are unavailable; the schema pin was not changed.',
+                ]);
+            }
+
+            $lockedWorkflow = Workflow::query()
+                ->lockForUpdate()
+                ->findOrFail($workflow->id);
+            $lockedVersion = WorkflowVersion::query()
+                ->where('workflow_id', $lockedWorkflow->id)
+                ->whereKey($version->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $lockedVersion->status_id !== (int) $this->findVersionStatus('DRAFT')->id) {
+                throw ValidationException::withMessages([
+                    'version' => 'The Form Schema Version pin cannot be changed after this Workflow Version is published.',
+                ]);
+            }
+
+            if ($lockedVersion->instances()->exists()) {
+                throw ValidationException::withMessages([
+                    'version' => 'The Form Schema Version pin cannot be changed because this Workflow Version has already been used by a submitted request.',
+                ]);
+            }
+
+            $schemaVersion = RequestFormSchemaVersion::query()
+                ->with('schema', 'fields.options')
+                ->find($schemaVersionId);
+
+            if (! $schemaVersion) {
+                throw ValidationException::withMessages([
+                    'request_form_schema_version_id' => 'Choose an existing Published Form Schema Version.',
+                ]);
+            }
+
+            if (
+                $schemaVersion->status !== RequestFormSchemaVersion::STATUS_PUBLISHED
+                || ! $schemaVersion->published_at
+                || $schemaVersion->published_at->isFuture()
+            ) {
+                throw ValidationException::withMessages([
+                    'request_form_schema_version_id' => 'The selected Form Schema Version must be Published and effective now.',
+                ]);
+            }
+
+            if (
+                (int) $schemaVersion->schema?->request_type_id
+                !== (int) $lockedWorkflow->request_type_id
+            ) {
+                throw ValidationException::withMessages([
+                    'request_form_schema_version_id' => 'The selected Form Schema Version belongs to a different Request Type than this Workflow.',
+                ]);
+            }
+
+            if (! app(RequestFormSchemaSubmissionValidator::class)->isUsable($schemaVersion)) {
+                throw ValidationException::withMessages([
+                    'request_form_schema_version_id' => 'The selected Published Form Schema Version has invalid configuration or no usable input fields.',
+                ]);
+            }
+
+            $previousSchemaVersionId = $lockedVersion->request_form_schema_version_id;
+            if ((int) $previousSchemaVersionId === $schemaVersionId) {
+                return $lockedVersion->fresh([
+                    'status',
+                    'requestFormSchemaVersion.schema',
+                ]);
+            }
+
+            $lockedVersion->request_form_schema_version_id = $schemaVersion->id;
+            $lockedVersion->save();
+
+            AuditLog::create([
+                'user_id' => $actor->id,
+                'action' => 'UPDATE',
+                'module' => 'Workflow Version Management',
+                'description' => sprintf(
+                    'Pinned Form Schema Version %d to workflow version %d for workflow %s (previous pin: %s).',
+                    $schemaVersion->version_number,
+                    $lockedVersion->version_number,
+                    $lockedWorkflow->workflow_name,
+                    $previousSchemaVersionId === null ? 'none' : (string) $previousSchemaVersionId
+                ),
+                'target_type' => WorkflowVersion::class,
+                'target_id' => $lockedVersion->id,
+                'ip_address' => $ipAddress,
+            ]);
+
+            return $lockedVersion->fresh([
+                'status',
+                'requestFormSchemaVersion.schema',
+            ]);
+        });
     }
 
     public function createVersion(
@@ -322,6 +455,9 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                     'condition_value' => $condition->condition_value,
                     'condition_value_to' => $condition->condition_value_to,
                 ];
+                if (Schema::hasColumn('workflow_rule_conditions', 'condition_values')) {
+                    $conditionData['condition_values'] = $condition->condition_values;
+                }
 
                 if ($supportsConditionGroups) {
                     $conditionData['condition_group_id'] = $groupIds[
@@ -528,10 +664,42 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
         return $status;
     }
 
-    private function validatePublishReadiness(
+    private function assertFormSchemaPinConfiguration(): void
+    {
+        $schemaConfiguration = [
+            Schema::hasTable('request_form_schemas'),
+            Schema::hasTable('request_form_schema_versions'),
+            Schema::hasTable('request_form_fields'),
+            Schema::hasTable('request_form_field_options'),
+            Schema::hasColumn('workflow_versions', 'request_form_schema_version_id'),
+        ];
+
+        if (in_array(false, $schemaConfiguration, true)) {
+            throw ValidationException::withMessages([
+                'version' => 'Form Schema Version pinning is unavailable because its required database schema is incomplete.',
+            ]);
+        }
+    }
+
+    public function preflightPublishReadiness(
         Workflow $workflow,
         WorkflowVersion $version,
         RequestType $requestType
+    ): array {
+        try {
+            $this->validatePublishReadiness($workflow, $version, $requestType, false);
+        } catch (ValidationException $exception) {
+            return collect($exception->errors())->flatten()->all();
+        }
+
+        return [];
+    }
+
+    private function validatePublishReadiness(
+        Workflow $workflow,
+        WorkflowVersion $version,
+        RequestType $requestType,
+        bool $lockRows = true
     ): void {
         if ((int) $workflow->request_type_id !== (int) $requestType->id) {
             throw ValidationException::withMessages([
@@ -558,24 +726,44 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
         }
 
         if ($hasSchemaConfiguration) {
+            if (! $version->request_form_schema_version_id) {
+                throw ValidationException::withMessages([
+                    'version' => 'No Form Schema Version is pinned to this Workflow Version. Select a Published Form Schema Version before publishing.',
+                ]);
+            }
+
             $schemaVersion = RequestFormSchemaVersion::query()
-                ->whereKey($version->request_form_schema_version_id)
-                ->where('status', RequestFormSchemaVersion::STATUS_PUBLISHED)
-                ->whereNotNull('published_at')
-                ->where('published_at', '<=', now())
-                ->whereHas('schema', fn ($query) => $query->where(
-                    'request_type_id',
-                    $requestType->id
-                ))
-                ->with('fields.options')
-                ->first();
+                ->with('schema', 'fields.options')
+                ->find($version->request_form_schema_version_id);
+
+            if (! $schemaVersion) {
+                throw ValidationException::withMessages([
+                    'version' => 'The pinned Form Schema Version no longer exists. Select an available Published Form Schema Version before publishing.',
+                ]);
+            }
 
             if (
-                ! $schemaVersion
-                || ! app(RequestFormSchemaSubmissionValidator::class)->isUsable($schemaVersion)
+                $schemaVersion->status !== RequestFormSchemaVersion::STATUS_PUBLISHED
+                || ! $schemaVersion->published_at
+                || $schemaVersion->published_at->isFuture()
             ) {
                 throw ValidationException::withMessages([
-                    'version' => 'Select a usable Published Form Schema Version belonging to this Request Type before publishing.',
+                    'version' => 'The pinned Form Schema Version is not currently Published. Select a Published Form Schema Version before publishing.',
+                ]);
+            }
+
+            if (
+                (int) $schemaVersion->schema?->request_type_id
+                !== (int) $requestType->id
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'The pinned Form Schema Version belongs to a different Request Type than this Workflow.',
+                ]);
+            }
+
+            if (! app(RequestFormSchemaSubmissionValidator::class)->isUsable($schemaVersion)) {
+                throw ValidationException::withMessages([
+                    'version' => 'The pinned Published Form Schema Version has invalid configuration or no usable input fields.',
                 ]);
             }
         }
@@ -606,10 +794,11 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
 
         $routes = collect();
         if ($hasRouteConfiguration) {
-            $routes = $version->approvalRoutes()
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+            $routeQuery = $version->approvalRoutes()->orderBy('id');
+            if ($lockRows) {
+                $routeQuery->lockForUpdate();
+            }
+            $routes = $routeQuery->get();
             $routeKeys = [];
             foreach ($routes as $route) {
                 $routeKey = (string) $route->route_key;
@@ -653,11 +842,13 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             }
 
             foreach ($routes->where('is_active', true) as $route) {
-                $routeSteps = $version->steps()
+                $routeStepQuery = $version->steps()
                     ->where('approval_route_id', $route->id)
-                    ->orderBy('route_step_order')
-                    ->lockForUpdate()
-                    ->get();
+                    ->orderBy('route_step_order');
+                if ($lockRows) {
+                    $routeStepQuery->lockForUpdate();
+                }
+                $routeSteps = $routeStepQuery->get();
                 if ($routeSteps->isEmpty()) {
                     throw ValidationException::withMessages([
                         'version' => "Active Approval Route [{$route->route_name}] must contain at least one Workflow Step.",
@@ -673,10 +864,11 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             }
         }
 
-        $steps = $version->steps()
-            ->orderBy('step_order')
-            ->lockForUpdate()
-            ->get();
+        $stepQuery = $version->steps()->orderBy('step_order');
+        if ($lockRows) {
+            $stepQuery->lockForUpdate();
+        }
+        $steps = $stepQuery->get();
 
         if ($steps->isEmpty()) {
             throw ValidationException::withMessages([
@@ -702,12 +894,11 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                     $step->approval_route_id === null
                     || ! $version->approvalRoutes()
                         ->whereKey($step->approval_route_id)
-                        ->where('is_active', true)
                         ->exists()
                 )
             ) {
                 throw ValidationException::withMessages([
-                    'version' => "Approval step {$step->step_order} must belong to an active route in this Workflow Version.",
+                    'version' => "Approval step {$step->step_order} must belong to a route in this Workflow Version.",
                 ]);
             }
 
@@ -775,12 +966,14 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             $ruleRelations[] = 'targetApprovalRoute';
         }
 
-        $rules = WorkflowRule::query()
+        $ruleQuery = WorkflowRule::query()
             ->where('workflow_version_id', $version->id)
             ->with($ruleRelations)
-            ->orderBy('priority')
-            ->lockForUpdate()
-            ->get();
+            ->orderBy('priority');
+        if ($lockRows) {
+            $ruleQuery->lockForUpdate();
+        }
+        $rules = $ruleQuery->get();
         $usedPriorities = [];
         $fieldRegistry = new WorkflowConditionFieldRegistry;
 
@@ -922,10 +1115,15 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             }
 
             try {
+                if ($condition->operator !== strtoupper((string) $condition->operator)) {
+                    return false;
+                }
+
                 app(WorkflowConditionDefinitionValidator::class)->validate($field, [
                     'operator' => $condition->operator,
                     'condition_value' => $condition->condition_value,
                     'condition_value_to' => $condition->condition_value_to,
+                    'condition_values' => $condition->condition_values,
                 ]);
 
                 return true;
@@ -940,60 +1138,25 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
             return false;
         }
 
-        $operator = strtoupper((string) $condition->operator);
-        $allowedOperators = $fieldRegistry->getOperatorsForField(
-            $requestTypeName,
-            $condition->field_key
-        );
-
-        if (
-            $operator !== $condition->operator
-            || ! array_key_exists($operator, $allowedOperators)
-        ) {
+        if ($condition->operator !== strtoupper((string) $condition->operator)) {
             return false;
         }
 
-        $valueRules = match ($field['type']) {
-            'string' => ['required', 'string', 'max:255'],
-            'integer' => ['required', 'integer'],
-            'decimal' => ['required', 'numeric'],
-            'date' => ['required', 'date_format:Y-m-d'],
-            'time' => ['required', 'date_format:H:i'],
-            default => ['required', 'string', 'max:255'],
-        };
-        $isBetween = $operator === 'BETWEEN';
+        try {
+            app(WorkflowConditionDefinitionValidator::class)->validateLegacy(
+                $field['type'],
+                [
+                    'operator' => $condition->operator,
+                    'condition_value' => $condition->condition_value,
+                    'condition_value_to' => $condition->condition_value_to,
+                    'condition_values' => $condition->condition_values,
+                ]
+            );
 
-        if (! $isBetween && $condition->condition_value_to !== null) {
-            return false;
-        }
-
-        $validator = Validator::make([
-            'condition_value' => $condition->condition_value,
-            'condition_value_to' => $condition->condition_value_to,
-        ], [
-            'condition_value' => $valueRules,
-            'condition_value_to' => $isBetween
-                ? ['required', ...array_slice($valueRules, 1)]
-                : ['nullable'],
-        ]);
-
-        if ($validator->fails()) {
-            return false;
-        }
-
-        if (! $isBetween) {
             return true;
+        } catch (ValidationException) {
+            return false;
         }
-
-        $first = (string) $condition->condition_value;
-        $second = (string) $condition->condition_value_to;
-
-        return match ($field['type']) {
-            'integer', 'decimal' => app(WorkflowConditionDefinitionValidator::class)
-                ->compareNumericValues($first, $second) <= 0,
-            'date', 'time' => strcmp($first, $second) <= 0,
-            default => true,
-        };
     }
 
     private function lockRuleSetsForRequestType(int $requestTypeId): Collection

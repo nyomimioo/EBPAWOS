@@ -12,7 +12,9 @@ final class RequestFormFieldTypes
         'date' => 'Date',
         'time' => 'Time',
         'select' => 'Dropdown',
+        'radio' => 'Radio buttons',
         'checkbox' => 'Checkbox',
+        'email' => 'Email',
     ];
 
     public static function values(): array

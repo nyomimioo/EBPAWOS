@@ -62,7 +62,7 @@ class ProfileController extends Controller
 
         return redirect()
             ->route('profile.show')
-            ->with('success', 'Profile updated successfully.');
+            ->with('success', $this->systemMessageText('PROFILE_UPDATED'));
     }
 
     /**

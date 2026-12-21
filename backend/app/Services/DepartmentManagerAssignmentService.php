@@ -212,8 +212,8 @@ class DepartmentManagerAssignmentService implements DepartmentManagerAssignmentS
             $this->notify(
                 $target,
                 'DEPARTMENT_MANAGER_ACTING_CREATED',
-                'Department Manager Acting assignment created',
-                "You have been formally assigned as Acting Department Manager for {$department->department_name}.",
+                'DM_ACTING_CREATED_FOR_ACTING',
+                ['department' => $department->department_name],
                 $assignment
             );
 
@@ -221,8 +221,8 @@ class DepartmentManagerAssignmentService implements DepartmentManagerAssignmentS
                 $this->notify(
                     $primary->user,
                     'DEPARTMENT_MANAGER_ACTING_CREATED',
-                    'Department Manager Acting assignment created',
-                    "An Acting Department Manager was assigned for {$department->department_name}.",
+                    'DM_ACTING_CREATED_FOR_PRIMARY',
+                    ['department' => $department->department_name],
                     $assignment
                 );
             }
@@ -296,8 +296,8 @@ class DepartmentManagerAssignmentService implements DepartmentManagerAssignmentS
                 $this->notify(
                     $locked->user,
                     'DEPARTMENT_MANAGER_ACTING_REVOKED',
-                    'Department Manager Acting assignment revoked',
-                    "Your Acting Department Manager assignment for {$locked->department?->department_name} was revoked.",
+                    'DM_ACTING_REVOKED_FOR_ACTING',
+                    ['department' => (string) $locked->department?->department_name],
                     $locked
                 );
             }
@@ -306,8 +306,8 @@ class DepartmentManagerAssignmentService implements DepartmentManagerAssignmentS
                 $this->notify(
                     $locked->previousPrimary,
                     'DEPARTMENT_MANAGER_ACTING_REVOKED',
-                    'Department Manager Acting assignment revoked',
-                    "The Acting Department Manager assignment for {$locked->department?->department_name} was revoked.",
+                    'DM_ACTING_REVOKED_FOR_PRIMARY',
+                    ['department' => (string) $locked->department?->department_name],
                     $locked
                 );
             }
@@ -395,15 +395,15 @@ class DepartmentManagerAssignmentService implements DepartmentManagerAssignmentS
     private function notify(
         User $recipient,
         string $typeCode,
-        string $title,
-        string $message,
+        string $messageCode,
+        array $parameters,
         DepartmentManagerAssignment $assignment
     ): void {
-        $this->notificationService->createForUser(
+        $this->notificationService->createForUserWithSystemMessage(
             $recipient,
             $typeCode,
-            $title,
-            $message,
+            $messageCode,
+            $parameters,
             DepartmentManagerAssignment::class,
             $assignment->id
         );

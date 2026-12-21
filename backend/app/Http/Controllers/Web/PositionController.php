@@ -93,7 +93,7 @@ class PositionController extends Controller
 
         return redirect()
             ->route('positions.index')
-            ->with('success', 'Position created successfully.');
+            ->with('success', $this->systemMessageText('POSITION_CREATED'));
     }
 
     public function edit(Position $position): View
@@ -121,7 +121,7 @@ class PositionController extends Controller
 
         return redirect()
             ->route('positions.index')
-            ->with('success', 'Position updated successfully.');
+            ->with('success', $this->systemMessageText('POSITION_UPDATED'));
     }
 
     public function deactivate(
@@ -137,7 +137,7 @@ class PositionController extends Controller
 
         return redirect()
             ->route('positions.index')
-            ->with('success', 'Position deactivated successfully.');
+            ->with('success', $this->systemMessageText('POSITION_DEACTIVATED'));
     }
 
     public function reactivate(
@@ -152,7 +152,7 @@ class PositionController extends Controller
 
         return redirect()
             ->route('positions.index')
-            ->with('success', 'Position reactivated successfully.');
+            ->with('success', $this->systemMessageText('POSITION_REACTIVATED'));
     }
 
     private function availableRoles()

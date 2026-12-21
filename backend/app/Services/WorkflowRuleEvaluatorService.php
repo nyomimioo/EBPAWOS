@@ -9,9 +9,9 @@ use App\Models\WorkflowRule;
 use App\Models\WorkflowRuleCondition;
 use App\Models\WorkflowRuleSet;
 use App\Models\WorkflowVersion;
+use App\Support\RequestForms\ComputedFieldCalculatorRegistry;
 use App\Support\Workflow\WorkflowConditionOperatorRegistry;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
@@ -20,16 +20,20 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
     protected WorkflowConditionOperatorRegistry $operatorRegistry;
 
     protected WorkflowConditionDefinitionValidator $conditionValidator;
+    protected ComputedFieldCalculatorRegistry $calculatorRegistry;
 
     public function __construct(
         protected WorkflowConditionFieldRegistry $fieldRegistry,
         ?WorkflowConditionOperatorRegistry $operatorRegistry = null,
-        ?WorkflowConditionDefinitionValidator $conditionValidator = null
+        ?WorkflowConditionDefinitionValidator $conditionValidator = null,
+        ?ComputedFieldCalculatorRegistry $calculatorRegistry = null
     ) {
         $this->operatorRegistry = $operatorRegistry
             ?? app(WorkflowConditionOperatorRegistry::class);
         $this->conditionValidator = $conditionValidator
             ?? app(WorkflowConditionDefinitionValidator::class);
+        $this->calculatorRegistry = $calculatorRegistry
+            ?? app(ComputedFieldCalculatorRegistry::class);
     }
 
     public function resolveWorkflowVersion(Request $request): WorkflowVersion
@@ -217,68 +221,80 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             $condition->field_key
         );
 
-        if (! $field || ! array_key_exists($condition->field_key, $requestData)) {
+        if (! $field) {
             return false;
         }
 
-        $actualValue = $requestData[$condition->field_key];
-        if ($actualValue === null || is_array($actualValue) || is_object($actualValue)) {
+        $operator = (string) $condition->operator;
+        $definition = WorkflowConditionOperatorRegistry::definitionForType(
+            $field['type'],
+            $operator
+        );
+        if ($definition === null) {
+            return false;
+        }
+
+        $isPresent = array_key_exists($condition->field_key, $requestData);
+        $actualValue = $isPresent ? $requestData[$condition->field_key] : null;
+        $emptyResult = $this->emptyConditionResult($operator, $actualValue, $isPresent);
+        if ($emptyResult !== null) {
+            return $emptyResult;
+        }
+        if (! $isPresent || $actualValue === null || is_array($actualValue) || is_object($actualValue)) {
             return false;
         }
 
         $type = $field['type'];
-        $operator = $condition->operator;
-        $expectedValue = $condition->condition_value;
-        $expectedValueTo = $condition->condition_value_to;
-
-        if (! array_key_exists($operator, $this->fieldRegistry->getOperatorsForType($type))) {
+        $expectedValue = is_scalar($condition->condition_value)
+            ? (string) $condition->condition_value
+            : '';
+        $expectedValueTo = is_scalar($condition->condition_value_to)
+            ? (string) $condition->condition_value_to
+            : null;
+        if (
+            in_array($definition['value_mode'], ['single', 'range'], true)
+            && (
+                $expectedValue === ''
+                || ($definition['value_mode'] === 'range' && ($expectedValueTo === null || $expectedValueTo === ''))
+            )
+        ) {
             return false;
         }
 
-        try {
-            return match ($type) {
-                'string' => $this->compareString(
-                    (string) $actualValue,
-                    $operator,
-                    (string) $expectedValue
-                ),
-                'integer' => $this->compareNumeric(
-                    $actualValue,
-                    $operator,
-                    $expectedValue,
-                    $expectedValueTo,
-                    true
-                ),
-                'decimal' => $this->compareNumeric(
-                    $actualValue,
-                    $operator,
-                    $expectedValue,
-                    $expectedValueTo,
-                    false
-                ),
-                'date' => $this->compareDate(
-                    (string) $actualValue,
-                    $operator,
-                    (string) $expectedValue,
-                    $expectedValueTo
-                ),
-                'time' => $this->compareTime(
-                    (string) $actualValue,
-                    $operator,
-                    (string) $expectedValue,
-                    $expectedValueTo
-                ),
-                default => false,
-            };
-        } catch (\Throwable $exception) {
-            Log::warning('Workflow condition evaluation failed.', [
-                'condition_id' => $condition->id,
-                'request_id' => $request->id,
-                'message' => $exception->getMessage(),
-            ]);
-
-            return false;
-        }
+        return match ($type) {
+            'string' => $this->compareString(
+                (string) $actualValue,
+                $operator,
+                $expectedValue
+            ),
+            'integer' => $this->compareNumeric(
+                $actualValue,
+                $operator,
+                $expectedValue,
+                $expectedValueTo,
+                true
+            ),
+            'decimal' => $this->compareNumeric(
+                $actualValue,
+                $operator,
+                $expectedValue,
+                $expectedValueTo,
+                false
+            ),
+            'date' => $this->compareDate(
+                (string) $actualValue,
+                $operator,
+                $expectedValue,
+                $expectedValueTo
+            ),
+            'time' => $this->compareTime(
+                (string) $actualValue,
+                $operator,
+                $expectedValue,
+                $expectedValueTo
+            ),
+            default => false,
+        };
     }
 
     private function dynamicConditionMatches(
@@ -288,26 +304,51 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         Request $request
     ): bool {
         $field->loadMissing('schemaVersion', 'options');
-        if (
-            (int) $field->request_form_schema_version_id
-                !== (int) $request->request_form_schema_version_id
-            || ! array_key_exists($field->field_key, $requestData)
-        ) {
+        if ((int) $field->request_form_schema_version_id !== (int) $request->request_form_schema_version_id) {
             return false;
         }
 
         $type = $this->operatorRegistry->typeForField($field);
         $operator = (string) $condition->operator;
-        $expected = (string) $condition->condition_value;
-        $expectedTo = $condition->condition_value_to;
-        $actual = $requestData[$field->field_key];
+        $definition = $this->operatorRegistry->definitionForField($field, $operator);
+        if ($type === null || $definition === null) {
+            return false;
+        }
 
+        $isComputed = $field->source === 'COMPUTED';
+        $isPresent = $isComputed || array_key_exists($field->field_key, $requestData);
+        $actual = $isComputed
+            ? $this->calculatorRegistry->calculate(
+                (string) $field->calculator_key,
+                $field->validation_config ?? [],
+                $requestData
+            )
+            : ($isPresent ? $requestData[$field->field_key] : null);
+
+        if ($isComputed && $actual === null) {
+            return false;
+        }
+
+        $emptyResult = $this->emptyConditionResult($operator, $actual, $isPresent);
+        if ($emptyResult !== null) {
+            return $emptyResult;
+        }
+        if (! $isPresent || $actual === null || is_array($actual) || is_object($actual)) {
+            return false;
+        }
+
+        $expected = is_scalar($condition->condition_value)
+            ? (string) $condition->condition_value
+            : '';
+        $expectedTo = is_scalar($condition->condition_value_to)
+            ? (string) $condition->condition_value_to
+            : null;
         if (
-            $type === null
-            || ! $this->operatorRegistry->allows($field, $operator)
-            || $actual === null
-            || is_array($actual)
-            || is_object($actual)
+            in_array($definition['value_mode'], ['single', 'range'], true)
+            && (
+                $expected === ''
+                || ($definition['value_mode'] === 'range' && ($expectedTo === null || $expectedTo === ''))
+            )
         ) {
             return false;
         }
@@ -317,10 +358,26 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
                 ->where('is_active', true)
                 ->pluck('option_value')
                 ->all();
-            if (
-                ! in_array((string) $actual, $activeValues, true)
-                || ! in_array($expected, $activeValues, true)
-            ) {
+            if (! in_array((string) $actual, $activeValues, true)) {
+                return false;
+            }
+
+            if (in_array($operator, ['IN', 'NOT_IN'], true)) {
+                $expectedValues = $condition->condition_values;
+                if (
+                    ! is_array($expectedValues)
+                    || $expectedValues === []
+                    || array_diff($expectedValues, $activeValues) !== []
+                ) {
+                    return false;
+                }
+
+                $isIncluded = in_array((string) $actual, $expectedValues, true);
+
+                return $operator === 'IN' ? $isIncluded : ! $isIncluded;
+            }
+
+            if (! in_array($expected, $activeValues, true)) {
                 return false;
             }
 
@@ -333,13 +390,38 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
 
         if ($type === 'checkbox') {
             $actualBoolean = $this->normalizeBoolean($actual);
-            if ($actualBoolean === null || ! in_array($expected, ['true', 'false'], true)) {
+            if ($actualBoolean === null) {
+                return false;
+            }
+
+            if (in_array($operator, ['IN', 'NOT_IN'], true)) {
+                $expectedValues = $condition->condition_values;
+                if (
+                    ! is_array($expectedValues)
+                    || $expectedValues === []
+                    || array_diff($expectedValues, ['true', 'false']) !== []
+                ) {
+                    return false;
+                }
+
+                $isIncluded = in_array($actualBoolean, $expectedValues, true);
+
+                return $operator === 'IN' ? $isIncluded : ! $isIncluded;
+            }
+            if (
+                in_array($operator, ['EQUALS', 'NOT_EQUALS'], true)
+                && ! in_array($expected, ['true', 'false'], true)
+            ) {
                 return false;
             }
 
             return match ($operator) {
                 'EQUALS' => $actualBoolean === $expected,
                 'NOT_EQUALS' => $actualBoolean !== $expected,
+                'IS_SELECTED' => $actualBoolean === 'true',
+                'IS_NOT_SELECTED' => $actualBoolean === 'false',
+                'IS_TRUE' => $actualBoolean === 'true',
+                'IS_FALSE' => $actualBoolean === 'false',
                 default => false,
             };
         }
@@ -380,7 +462,9 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
                 'EQUALS' => $firstComparison === 0,
                 'NOT_EQUALS' => $firstComparison !== 0,
                 'GREATER_THAN' => $firstComparison > 0,
+                'GREATER_THAN_OR_EQUAL' => $firstComparison >= 0,
                 'LESS_THAN' => $firstComparison < 0,
+                'LESS_THAN_OR_EQUAL' => $firstComparison <= 0,
                 'BETWEEN' => $expectedTo !== null
                     && $firstComparison >= 0
                     && $this->conditionValidator->compareConditionValues(
@@ -411,6 +495,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
 
             return match ($operator) {
                 'EQUALS' => $comparison === 0,
+                'ON' => $comparison === 0,
                 'BEFORE' => $comparison < 0,
                 'AFTER' => $comparison > 0,
                 'BETWEEN' => $end !== null
@@ -430,6 +515,25 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             false, 0, '0', 'false' => 'false',
             default => null,
         };
+    }
+
+    private function emptyConditionResult(
+        string $operator,
+        mixed $value,
+        bool $isPresent
+    ): ?bool {
+        if (! in_array($operator, ['IS_EMPTY', 'IS_NOT_EMPTY'], true)) {
+            return null;
+        }
+        if (is_array($value) || is_object($value)) {
+            return false;
+        }
+
+        $isEmpty = ! $isPresent
+            || $value === null
+            || (is_string($value) && trim($value) === '');
+
+        return $operator === 'IS_EMPTY' ? $isEmpty : ! $isEmpty;
     }
 
     private function validateSelectedRoute(
@@ -459,6 +563,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             'EQUALS' => mb_strtolower(trim($actual)) === mb_strtolower(trim($expected)),
             'NOT_EQUALS' => mb_strtolower(trim($actual)) !== mb_strtolower(trim($expected)),
             'CONTAINS' => mb_stripos($actual, $expected) !== false,
+            'NOT_CONTAINS' => mb_stripos($actual, $expected) === false,
             default => false,
         };
     }
@@ -481,19 +586,28 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             return false;
         }
 
-        $actualNumber = (float) $actual;
-        $expectedNumber = (float) $expected;
+        $actualNumber = $this->conditionValidator->compareNumericValues(
+            (string) $actual,
+            $expected
+        );
+        $endNumber = $expectedTo === null || ! is_numeric($expectedTo)
+            ? null
+            : $this->conditionValidator->compareNumericValues(
+                (string) $actual,
+                $expectedTo
+            );
 
         return match ($operator) {
-            'EQUALS' => $actualNumber == $expectedNumber,
-            'NOT_EQUALS' => $actualNumber != $expectedNumber,
-            'GREATER_THAN' => $actualNumber > $expectedNumber,
-            'LESS_THAN' => $actualNumber < $expectedNumber,
-            'BETWEEN' => $expectedTo !== null
-                && is_numeric($expectedTo)
+            'EQUALS' => $actualNumber === 0,
+            'NOT_EQUALS' => $actualNumber !== 0,
+            'GREATER_THAN' => $actualNumber > 0,
+            'GREATER_THAN_OR_EQUAL' => $actualNumber >= 0,
+            'LESS_THAN' => $actualNumber < 0,
+            'LESS_THAN_OR_EQUAL' => $actualNumber <= 0,
+            'BETWEEN' => $endNumber !== null
                 && (! $integer || filter_var($expectedTo, FILTER_VALIDATE_INT) !== false)
-                && $actualNumber >= $expectedNumber
-                && $actualNumber <= (float) $expectedTo,
+                && $actualNumber >= 0
+                && $endNumber <= 0,
             default => false,
         };
     }
@@ -513,6 +627,7 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
 
         return match ($operator) {
             'EQUALS' => $actualDate === $expectedDate,
+            'ON' => $actualDate === $expectedDate,
             'BEFORE' => $actualDate < $expectedDate,
             'AFTER' => $actualDate > $expectedDate,
             'BETWEEN' => $expectedTo !== null

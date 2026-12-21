@@ -36,37 +36,58 @@
         @endif
     </div>
 
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <form method="GET" action="{{ route('departments.index') }}" class="flex flex-col gap-3 sm:flex-row">
-            <div class="relative flex-1">
-                <svg class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="7" />
-                    <path stroke-linecap="round" d="m16 16 4 4" />
-                </svg>
-                <input type="text" name="search" value="{{ $search }}"
-                    placeholder="Search department name or description..."
-                    class="w-full rounded-lg border border-slate-300 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
-            </div>
-
-            <button type="submit"
-                class="rounded-lg bg-[#142D4E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
-                Search
-            </button>
-
-            @if($search !== '')
-            <a href="{{ route('departments.index') }}"
-                class="rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-600 transition hover:bg-slate-50">
-                Clear
-            </a>
-            @endif
-        </form>
-    </div>
+    <x-filters.form action="{{ route('departments.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+        <x-filters.search
+            :value="$filters['search'] ?? ''"
+            placeholder="Search department name or description..." />
+        <x-filters.select
+            name="status"
+            label="Status"
+            all-label="All Statuses"
+            :options="[
+                ['id' => 'active', 'label' => 'Active'],
+                ['id' => 'inactive', 'label' => 'Inactive'],
+                ['id' => 'merged', 'label' => 'Merged'],
+            ]"
+            :value="$filters['status'] ?? ''" />
+        <x-filters.select
+            name="primary_manager_id"
+            label="Primary Manager"
+            all-label="All Managers"
+            option-label="name"
+            :options="$managerOptions"
+            :value="$filters['primary_manager_id'] ?? ''" />
+        <x-filters.select
+            name="sort_by"
+            label="Sort By"
+            all-label="Default Sort"
+            :options="[
+                ['id' => 'department_name', 'label' => 'Department Name'],
+                ['id' => 'created_at', 'label' => 'Created'],
+                ['id' => 'is_active', 'label' => 'Status'],
+            ]"
+            :value="$filters['sort_by'] ?? ''" />
+        <x-filters.select
+            name="sort_direction"
+            label="Direction"
+            all-label="Default Direction"
+            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
+            :value="$filters['sort_direction'] ?? ''" />
+        <x-filters.page-size :value="$filters['per_page'] ?? 15" />
+        <div class="flex items-end gap-2">
+            <x-filters.apply>Apply</x-filters.apply>
+            <x-filters.reset
+                href="{{ route('departments.index') }}"
+                :active="count($activeFilterLabels) > 0">Reset</x-filters.reset>
+        </div>
+    </x-filters.form>
+    <x-filters.active :filters="$activeFilterLabels" />
 
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <div>
                 <h2 class="font-semibold text-[#142D4E]">Department Directory</h2>
-                <p class="mt-1 text-xs text-slate-500">{{ $departments->count() }} department(s) found</p>
+                <p class="mt-1 text-xs text-slate-500">{{ $departments->total() }} department(s) found</p>
             </div>
             <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#285CA3]">
                 Organization
@@ -234,9 +255,9 @@
                             </div>
                             <h3 class="mt-3 font-semibold text-slate-700">No departments found</h3>
                             <p class="mt-1 text-sm text-slate-500">
-                                {{ $search !== '' ? 'Try another search term.' : 'Start by adding your company departments.' }}
+                                {{ !empty($filters['search']) ? 'Try another search term or filter.' : 'Start by adding your company departments.' }}
                             </p>
-                            @if($search === '' && auth()->user()->hasPermission('departments.create'))
+                            @if(empty($filters['search']) && auth()->user()->hasPermission('departments.create'))
                             <a href="{{ route('departments.create') }}"
                                 class="mt-4 inline-flex rounded-lg bg-[#142D4E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#285CA3]">
                                 Add First Department
@@ -252,6 +273,11 @@
         <div class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
             Department records are retained to preserve employee and request history. Deletion is not available.
         </div>
+        @if($departments->hasPages())
+            <div class="border-t border-slate-100 px-5 py-4">
+                {{ $departments->links() }}
+            </div>
+        @endif
     </div>
 </div>
 @endsection

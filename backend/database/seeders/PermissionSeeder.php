@@ -119,6 +119,11 @@ class PermissionSeeder extends Seeder
                 'view',
                 'update',
             ],
+            'system-messages' => [
+                'view',
+                'create',
+                'update',
+            ],
         ];
 
         foreach ($permissions as $module => $actions) {

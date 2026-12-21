@@ -69,7 +69,7 @@ class WorkflowRuleController extends Controller
         );
 
         return $this->redirectToRules($workflow, $version)
-            ->with('success', 'Workflow rule created successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_RULE_CREATED'));
     }
 
     public function edit(
@@ -124,7 +124,7 @@ class WorkflowRuleController extends Controller
         );
 
         return $this->redirectToRules($workflow, $version)
-            ->with('success', 'Workflow rule updated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_RULE_UPDATED'));
     }
 
     public function activate(
@@ -145,7 +145,7 @@ class WorkflowRuleController extends Controller
         );
 
         return $this->redirectToRules($workflow, $version)
-            ->with('success', 'Workflow rule activated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_RULE_ACTIVATED'));
     }
 
     public function deactivate(
@@ -166,7 +166,7 @@ class WorkflowRuleController extends Controller
         );
 
         return $this->redirectToRules($workflow, $version)
-            ->with('success', 'Workflow rule deactivated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_RULE_DEACTIVATED'));
     }
 
     public function reactivate(

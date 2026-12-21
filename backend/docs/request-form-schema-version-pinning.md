@@ -43,3 +43,19 @@ ascending priority, and a matching rule selects an Approval Route; otherwise
 the default route is used. Approval authorization remains independent of route
 selection. New workflow instances keep their selected route immutable, and
 returned requests resume the same instance and route.
+
+Workflow condition operators are defined centrally and exposed according to
+the pinned form field type. Choice comparisons use stable option values;
+`IN`/`NOT_IN` store their selected value set in
+`workflow_rule_conditions.condition_values`. Apply
+`2026_12_21_000000_add_condition_values_to_workflow_rule_conditions_table.php`
+before configuring those operators:
+
+```powershell
+Set-Location 'C:\Users\User\Desktop\EBPAWOS\backend'
+php artisan migrate --path=database/migrations/2026_12_21_000000_add_condition_values_to_workflow_rule_conditions_table.php --force
+```
+
+That migration is intentionally irreversible because dropping the column
+would delete configured condition value sets. Do not execute it until the
+target database and pending migration state have been reviewed.

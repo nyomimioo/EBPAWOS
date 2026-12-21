@@ -25,6 +25,17 @@ interface NotificationServiceInterface
         string $title,
         string $message,
         ?string $relatedType = null,
+        ?int $relatedId = null,
+        ?int $systemMessageId = null,
+        array $messageParameters = []
+    ): Notification;
+
+    public function createForUserWithSystemMessage(
+        User $recipient,
+        string $typeCode,
+        string $messageCode,
+        array $parameters = [],
+        ?string $relatedType = null,
         ?int $relatedId = null
     ): Notification;
 }

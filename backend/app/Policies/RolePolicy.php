@@ -9,9 +9,7 @@ class RolePolicy
 {
     private function isSystemAdministrator(User $user): bool
     {
-        return $user->roles()
-            ->where('role_name', 'System Administrator')
-            ->exists();
+        return $user->hasSelectedRole('System Administrator');
     }
 
     public function viewAny(User $user): bool
@@ -41,6 +39,7 @@ class RolePolicy
     public function updatePermissions(User $user, Role $role): bool
     {
         return $this->isSystemAdministrator($user)
+            && ! $user->roles()->where('roles.id', $role->id)->exists()
             && $user->hasPermission('roles.update');
     }
 

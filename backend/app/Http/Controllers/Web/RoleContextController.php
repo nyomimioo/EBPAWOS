@@ -39,6 +39,8 @@ class RoleContextController extends Controller
             : route('role-context.show');
 
         return redirect($destination)
-            ->with('success', "Active role changed to {$role->role_name}.");
+            ->with('success', $this->systemMessageText('SELECTED_ROLE_CHANGED', [
+                'role' => $role->role_name,
+            ]));
     }
 }

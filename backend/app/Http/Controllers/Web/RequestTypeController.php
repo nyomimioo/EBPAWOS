@@ -40,7 +40,7 @@ class RequestTypeController extends Controller
 
         return redirect()
             ->route('request-types.index')
-            ->with('success', 'Request type created successfully.');
+            ->with('success', $this->systemMessageText('REQUEST_TYPE_CREATED'));
     }
 
     public function edit(RequestType $requestType): View
@@ -59,7 +59,7 @@ class RequestTypeController extends Controller
 
         return redirect()
             ->route('request-types.index')
-            ->with('success', 'Request type updated successfully.');
+            ->with('success', $this->systemMessageText('REQUEST_TYPE_UPDATED'));
     }
 
     public function deactivate(
@@ -74,7 +74,7 @@ class RequestTypeController extends Controller
 
         return redirect()
             ->route('request-types.index')
-            ->with('success', 'Request type deactivated successfully.');
+            ->with('success', $this->systemMessageText('REQUEST_TYPE_DEACTIVATED'));
     }
 
     public function reactivate(
@@ -89,6 +89,6 @@ class RequestTypeController extends Controller
 
         return redirect()
             ->route('request-types.index')
-            ->with('success', 'Request type reactivated successfully.');
+            ->with('success', $this->systemMessageText('REQUEST_TYPE_REACTIVATED'));
     }
 }

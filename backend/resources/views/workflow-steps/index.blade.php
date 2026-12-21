@@ -35,11 +35,21 @@
                 Manage Routes
             </a>
 
-            @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
-            <a href="{{ route('workflows.versions.steps.create', [$workflow, $version]) }}"
-                class="rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3]">
-                + Add Step
-            </a>
+            @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
+                @forelse($routes->where('is_active', true) as $route)
+                <a href="{{ route('workflows.versions.steps.create', [
+                    'workflow' => $workflow,
+                    'version' => $version,
+                    'approval_route_id' => $route->id,
+                ]) }}"
+                    class="rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3]">
+                    + Add Step to {{ $route->route_name }}
+                </a>
+                @empty
+                <span class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">
+                    No active routes available for steps
+                </span>
+                @endforelse
             @endif
         </div>
     </div>
@@ -62,7 +72,9 @@
     <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div class="border-b border-slate-200 px-5 py-4">
             <h2 class="font-semibold text-[#142D4E]">Approval Sequence</h2>
-            <p class="mt-1 text-xs text-slate-500">{{ $steps->count() }} step(s) configured</p>
+            <p class="mt-1 text-xs text-slate-500">
+                {{ $steps->count() }} step(s) configured. Each route has its own independent sequence.
+            </p>
         </div>
 
         <div class="overflow-x-auto">
@@ -113,7 +125,7 @@
                         </td>
                         <td class="px-5 py-4">
                             <div class="flex items-center justify-end gap-2">
-                                @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
+                                @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
                                 <form method="POST"
                                     action="{{ route('workflows.versions.steps.move', [$workflow, $version, $step]) }}">
                                     @csrf
@@ -163,7 +175,7 @@
                             <p class="mt-1 text-sm text-slate-500">
                                 Add at least one step before publishing this version.
                             </p>
-                            @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
+                            @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
                             <a href="{{ route('workflows.versions.steps.create', [$workflow, $version]) }}"
                                 class="mt-4 inline-flex rounded-lg bg-[#142D4E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#285CA3]">
                                 Add First Step

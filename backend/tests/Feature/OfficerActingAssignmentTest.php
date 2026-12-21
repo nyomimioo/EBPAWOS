@@ -17,10 +17,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
 
 class OfficerActingAssignmentTest extends TestCase
 {
+    use CreatesSystemMessageFixtures;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -32,6 +35,7 @@ class OfficerActingAssignmentTest extends TestCase
         ]);
         DB::purge('sqlite');
         $this->createSchema();
+        $this->createSystemMessageFixtures();
         $this->seedRecords();
     }
 
@@ -126,6 +130,44 @@ class OfficerActingAssignmentTest extends TestCase
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_authorized_department_ids_follow_primary_and_acting_authority(): void
+    {
+        $manager = $this->user(1, 1, [2]);
+        $primary = $this->user(2, 1, [4]);
+        $acting = $this->user(3, 1, [4]);
+        $this->mapPrimary(1, 4, $primary->id);
+        $this->selectRole($manager, 2);
+        $role = Role::query()->findOrFail(4);
+        $resolver = app(OfficerActingAuthorityResolver::class);
+
+        $this->assertSame(
+            [1],
+            $resolver->authorizedDepartmentIdsFor($primary, $role)
+        );
+        $this->assertSame(
+            [],
+            $resolver->authorizedDepartmentIdsFor($acting, $role)
+        );
+
+        app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
+            'department_id' => 1,
+            'officer_role_id' => 4,
+            'acting_officer_id' => $acting->id,
+            'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
+            'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
+            'reason' => 'Coverage test.',
+        ], $manager, '127.0.0.1');
+
+        $this->assertSame(
+            [],
+            $resolver->authorizedDepartmentIdsFor($primary, $role)
+        );
+        $this->assertSame(
+            [1],
+            $resolver->authorizedDepartmentIdsFor($acting, $role)
+        );
     }
 
     public function test_revocation_restores_original_officer(): void
@@ -701,14 +743,14 @@ class OfficerActingAssignmentTest extends TestCase
         $notificationService = app(NotificationServiceInterface::class);
         $calls = 0;
         $mock = \Mockery::mock(NotificationServiceInterface::class);
-        $mock->shouldReceive('createForUser')
+        $mock->shouldReceive('createForUserWithSystemMessage')
             ->twice()
             ->andReturnUsing(function (...$arguments) use ($notificationService, &$calls) {
                 if (++$calls === 2) {
                     throw new \RuntimeException('Simulated notification persistence failure.');
                 }
 
-                return $notificationService->createForUser(...$arguments);
+                return $notificationService->createForUserWithSystemMessage(...$arguments);
             });
 
         $this->app->instance(NotificationServiceInterface::class, $mock);

@@ -8,11 +8,14 @@ use Exception;
 final class WorkflowMigration100RecoveryPlanner
 {
     public function schemaPinDecision(
-        int $requestTypeId,
+        ?int $requestTypeId,
         ?int $existingPinId,
         array $requests,
         array $schemaVersions
     ): array {
+        if ($requestTypeId === null) {
+            return $this->unpinned('workflow_request_type_missing');
+        }
         if ($existingPinId !== null) {
             $reason = $this->schemaVersionProblem(
                 $existingPinId,
@@ -22,21 +25,10 @@ final class WorkflowMigration100RecoveryPlanner
             if ($reason !== null) {
                 return $this->unpinned($reason);
             }
-
-            foreach ($requests as $request) {
-                if (! ($request['request_exists'] ?? true)) {
-                    return $this->unpinned('missing_request_record');
-                }
-                if (
-                    isset($request['request_type_id'])
-                    && (int) $request['request_type_id'] !== $requestTypeId
-                ) {
-                    return $this->unpinned('request_type_mismatch');
-                }
-                $requestPin = $request['request_form_schema_version_id'] ?? null;
-                if ($requestPin !== null && (int) $requestPin !== $existingPinId) {
-                    return $this->unpinned('existing_pin_conflicts_with_request');
-                }
+        }
+        if ($requests === []) {
+            if ($existingPinId === null) {
+                return $this->unpinned('no_workflow_instances');
             }
 
             return [
@@ -46,35 +38,43 @@ final class WorkflowMigration100RecoveryPlanner
             ];
         }
 
-        if ($requests === []) {
-            return $this->unpinned('no_workflow_instances');
-        }
-
+        $requestPinIds = [];
         foreach ($requests as $request) {
             if (! ($request['request_exists'] ?? true)) {
                 return $this->unpinned('missing_request_record');
             }
+
             if (
-                isset($request['request_type_id'])
-                && (int) $request['request_type_id'] !== $requestTypeId
+                ! array_key_exists('request_type_id', $request)
+                || $request['request_type_id'] === null
             ) {
+                return $this->unpinned('request_type_id_missing');
+            }
+            if ((int) $request['request_type_id'] !== $requestTypeId) {
                 return $this->unpinned('request_type_mismatch');
             }
 
-            if (($request['request_form_schema_version_id'] ?? null) === null) {
+            if (
+                ! array_key_exists('request_form_schema_version_id', $request)
+                || $request['request_form_schema_version_id'] === null
+            ) {
                 return $this->unpinned('missing_request_schema_pin');
             }
+
+            $requestPinIds[] = (int) $request['request_form_schema_version_id'];
         }
 
-        $pinIds = array_values(array_unique(array_map(
-            static fn (array $request): int => (int) $request['request_form_schema_version_id'],
-            $requests
-        )));
+        $pinIds = array_values(array_unique($requestPinIds));
         if (count($pinIds) !== 1) {
             return $this->unpinned('conflicting_request_schema_pins');
         }
 
-        $schemaVersionId = $pinIds[0];
+        $requestSchemaVersionId = $pinIds[0];
+        if ($existingPinId !== null && $existingPinId !== $requestSchemaVersionId) {
+            return $this->unpinned('existing_pin_conflicts_with_request');
+        }
+
+        $schemaVersionId = $existingPinId ?? $requestSchemaVersionId;
         $reason = $this->schemaVersionProblem(
             $schemaVersionId,
             $requestTypeId,
@@ -87,10 +87,13 @@ final class WorkflowMigration100RecoveryPlanner
         $publishedAt = $this->timestamp(
             $schemaVersions[$schemaVersionId]['published_at'] ?? null
         );
+        if ($publishedAt === null) {
+            return $this->unpinned('schema_publication_time_missing');
+        }
         foreach ($requests as $request) {
             $submittedAt = $this->timestamp($request['submitted_at'] ?? null);
             if ($submittedAt === null) {
-                return $this->unpinned('request_submission_time_missing');
+                return $this->unpinned('request_submission_timestamp_missing');
             }
             if ($submittedAt < $publishedAt) {
                 return $this->unpinned('schema_published_after_submission');
@@ -99,7 +102,9 @@ final class WorkflowMigration100RecoveryPlanner
 
         return [
             'schema_version_id' => $schemaVersionId,
-            'reason' => 'unambiguous_request_pins',
+            'reason' => $existingPinId === null
+                ? 'unambiguous_request_pins'
+                : 'existing_valid_pin',
             'safe' => true,
         ];
     }
@@ -119,6 +124,16 @@ final class WorkflowMigration100RecoveryPlanner
             $routeId = (int) $route['id'];
             if ((int) $route['workflow_version_id'] !== $workflowVersionId) {
                 $errors[] = "Approval Route {$routeId} belongs to another Workflow Version.";
+            }
+            $routeKey = trim((string) ($route['route_key'] ?? ''));
+            $routeName = trim((string) ($route['route_name'] ?? ''));
+            if (
+                $routeKey === ''
+                || strlen($routeKey) > 80
+                || $routeName === ''
+                || strlen($routeName) > 150
+            ) {
+                $errors[] = "Approval Route {$routeId} has an invalid key or name.";
             }
             $routeById[$routeId] = $route;
 
@@ -210,6 +225,17 @@ final class WorkflowMigration100RecoveryPlanner
             }
         }
 
+        foreach ($routeOrders as $routeId => $orders) {
+            $orders = array_keys($orders);
+            sort($orders);
+            foreach ($orders as $index => $order) {
+                if ($order !== $index + 1) {
+                    $errors[] = "Route {$routeId} has non-contiguous route_step_order values.";
+                    break;
+                }
+            }
+        }
+
         $ruleUpdates = [];
         foreach ($rules as $rule) {
             $ruleId = (int) $rule['id'];
@@ -280,7 +306,12 @@ final class WorkflowMigration100RecoveryPlanner
                 'create_group_order' => null,
                 'group_id' => null,
                 'condition_updates' => [],
-                'errors' => $errors,
+                'errors' => $groups === []
+                    ? $errors
+                    : array_values(array_unique([
+                        ...$errors,
+                        "Workflow Rule {$workflowRuleId} has Condition Groups without conditions.",
+                    ])),
             ];
         }
 
@@ -455,6 +486,14 @@ final class WorkflowMigration100RecoveryPlanner
             }
         }
 
+        foreach ($foreignKeys as $foreignKey) {
+            if (($foreignKey['columns'] ?? []) === $columns) {
+                throw new \RuntimeException(
+                    'An existing foreign key on '.implode(', ', $columns).' has an incompatible definition.'
+                );
+            }
+        }
+
         return 'create';
     }
 
@@ -525,8 +564,10 @@ final class WorkflowMigration100RecoveryPlanner
             && ($foreignKey['foreign_columns'] ?? []) === $foreignColumns
             && (
                 $foreignSchema === null
-                || ! isset($foreignKey['foreign_schema'])
-                || strcasecmp((string) $foreignKey['foreign_schema'], $foreignSchema) === 0
+                || (
+                    isset($foreignKey['foreign_schema'])
+                    && strcasecmp((string) $foreignKey['foreign_schema'], $foreignSchema) === 0
+                )
             )
             && $this->normalizeAction($foreignKey['on_delete'] ?? null)
                 === $this->normalizeAction($onDelete)

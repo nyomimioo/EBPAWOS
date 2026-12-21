@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkflowStep;
 use App\Services\WorkflowStepAssigneeResolver;
@@ -155,6 +156,10 @@ class WorkflowStepEligibilityTest extends TestCase
             'department_id' => 1,
             'status_id' => 4,
             'assignment_type' => 'ACTING',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->addDay()->toDateString(),
+            'effective_start_at' => now()->subMinute()->toDateTimeString(),
+            'effective_end_at' => now()->addDay()->toDateTimeString(),
         ]);
 
         $this->postDirectUserStep($manager, 3)
@@ -186,7 +191,13 @@ class WorkflowStepEligibilityTest extends TestCase
     {
         $primary = $this->createUser([3], 1);
         $acting = $this->createUser([3], 1);
-        $this->insertManagerAssignment($acting->id, 1, 'ACTING');
+        $this->insertManagerAssignment(
+            $acting->id,
+            1,
+            'ACTING',
+            now()->subDay(),
+            now()->addDay()
+        );
         $this->insertManagerAssignment($primary->id, 1, 'PRIMARY');
 
         $step = WorkflowStep::query()->create([
@@ -206,7 +217,13 @@ class WorkflowStepEligibilityTest extends TestCase
     public function test_acting_department_manager_is_used_without_primary(): void
     {
         $acting = $this->createUser([3], 1);
-        $this->insertManagerAssignment($acting->id, 1, 'ACTING');
+        $this->insertManagerAssignment(
+            $acting->id,
+            1,
+            'ACTING',
+            now()->subDay(),
+            now()->addDay()
+        );
 
         $step = WorkflowStep::query()->create([
             'workflow_version_id' => 1,
@@ -226,8 +243,20 @@ class WorkflowStepEligibilityTest extends TestCase
     {
         $first = $this->createUser([3], 1);
         $second = $this->createUser([3], 1);
-        $this->insertManagerAssignment($first->id, 1, 'ACTING');
-        $this->insertManagerAssignment($second->id, 1, 'ACTING');
+        $this->insertManagerAssignment(
+            $first->id,
+            1,
+            'ACTING',
+            now()->subDay(),
+            now()->addDay()
+        );
+        $this->insertManagerAssignment(
+            $second->id,
+            1,
+            'ACTING',
+            now()->subDay(),
+            now()->addDay()
+        );
 
         $step = WorkflowStep::query()->create([
             'workflow_version_id' => 1,
@@ -310,6 +339,29 @@ class WorkflowStepEligibilityTest extends TestCase
         }
     }
 
+    public function test_acting_manager_without_effective_period_is_not_resolved(): void
+    {
+        $acting = $this->createUser([3], 1);
+        $this->insertManagerAssignment($acting->id, 1, 'ACTING');
+        $step = WorkflowStep::query()->create([
+            'workflow_version_id' => 1,
+            'step_order' => 1,
+            'step_name' => 'Department Manager',
+            'assignee_type' => 'ROLE',
+            'assigned_role_id' => 3,
+        ]);
+
+        try {
+            app(WorkflowStepAssigneeResolver::class)->resolve(
+                $step,
+                $this->createUser([], 1)
+            );
+            $this->fail('An Acting assignment without an effective period was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('workflow', $exception->errors());
+        }
+    }
+
     public function test_requester_cannot_be_resolved_as_department_manager(): void
     {
         $requester = $this->createUser([3], 1);
@@ -340,6 +392,30 @@ class WorkflowStepEligibilityTest extends TestCase
             'step_name' => 'Employee approver',
             'assignee_type' => 'ROLE',
             'assigned_role_id' => 1,
+        ]);
+
+        $resolved = app(WorkflowStepAssigneeResolver::class)->resolve(
+            $step,
+            $this->createUser([], 1)
+        );
+
+        $this->assertSame($approver->id, $resolved->id);
+    }
+
+    public function test_final_approver_role_resolves_across_departments(): void
+    {
+        $roleId = DB::table('roles')->insertGetId([
+            'role_name' => 'Final Approver',
+            'is_active' => true,
+        ]);
+        $role = Role::query()->findOrFail($roleId);
+        $approver = $this->createUser([$roleId], 2);
+        $step = WorkflowStep::query()->create([
+            'workflow_version_id' => 1,
+            'step_order' => 1,
+            'step_name' => 'Final approval',
+            'assignee_type' => 'ROLE',
+            'assigned_role_id' => $role->id,
         ]);
 
         $resolved = app(WorkflowStepAssigneeResolver::class)->resolve(

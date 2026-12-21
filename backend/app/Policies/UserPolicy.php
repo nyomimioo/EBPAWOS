@@ -2,19 +2,48 @@
 
 namespace App\Policies;
 
+use App\Models\Role;
 use App\Models\User;
+use App\Services\DataAccessScopeService;
+use App\Services\SelectedRoleContext;
+use Illuminate\Http\Request;
 
 class UserPolicy
 {
+    public function __construct(
+        private readonly DataAccessScopeService $dataAccessScope,
+        private readonly SelectedRoleContext $selectedRoleContext
+    ) {}
+
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('users.view');
+        if ($user->hasPermission('users.view')) {
+            return true;
+        }
+
+        $role = $this->selectedRole($user);
+
+        return $role !== null
+            && $role->role_name === 'Employee/Requester';
     }
 
     public function view(User $user, User $model): bool
     {
-        return $user->is($model)
-            || $user->hasPermission('users.view');
+        if ($user->is($model)) {
+            return true;
+        }
+
+        if (! $user->hasPermission('users.view')) {
+            return false;
+        }
+
+        $role = $this->selectedRole($user);
+
+        return $role !== null
+            && $this->dataAccessScope
+                ->employees($user, $role)
+                ->whereKey($model->id)
+                ->exists();
     }
 
     public function create(User $user): bool
@@ -29,14 +58,38 @@ class UserPolicy
 
     public function update(User $user, User $model): bool
     {
-        return !$user->is($model)
-            && $user->hasPermission('users.update');
+        if (
+            $user->is($model)
+            || ! $user->hasPermission('users.update')
+        ) {
+            return false;
+        }
+
+        $role = $this->selectedRole($user);
+
+        return $role !== null
+            && $this->dataAccessScope
+                ->employees($user, $role)
+                ->whereKey($model->id)
+                ->exists();
     }
 
     public function deactivate(User $user, User $model): bool
     {
-        return !$user->is($model)
-            && $user->hasPermission('users.deactivate');
+        if (
+            $user->is($model)
+            || ! $user->hasPermission('users.deactivate')
+        ) {
+            return false;
+        }
+
+        $role = $this->selectedRole($user);
+
+        return $role !== null
+            && $this->dataAccessScope
+                ->employees($user, $role)
+                ->whereKey($model->id)
+                ->exists();
     }
 
     public function delete(User $user, User $model): bool
@@ -52,5 +105,14 @@ class UserPolicy
     public function forceDelete(User $user, User $model): bool
     {
         return false;
+    }
+
+    private function selectedRole(User $user): ?Role
+    {
+        $request = app(Request::class);
+
+        return $request->hasSession()
+            ? $this->selectedRoleContext->currentRole($user, $request)
+            : null;
     }
 }

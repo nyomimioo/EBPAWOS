@@ -3,7 +3,9 @@
 namespace App\Repositories;
 
 use App\Contracts\AuditLogRepositoryInterface;
+use App\Filters\AuditLogFilter;
 use App\Models\AuditLog;
+use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
@@ -15,47 +17,10 @@ class AuditLogRepository implements AuditLogRepositoryInterface
 
     public function search(array $filters = []): LengthAwarePaginator
     {
-        return $this->model->newQuery()
-            ->with('user:id,name,employee_number,company_email')
-            ->when(
-                trim($filters['search'] ?? '') !== '',
-                function ($query) use ($filters) {
-                    $search = trim($filters['search']);
+        $query = $this->model->newQuery()
+            ->with('user:id,name,employee_number,company_email');
 
-                    $query->where(function ($query) use ($search) {
-                        $query->where('action', 'like', "%{$search}%")
-                            ->orWhere('module', 'like', "%{$search}%")
-                            ->orWhere('description', 'like', "%{$search}%")
-                            ->orWhere('target_type', 'like', "%{$search}%")
-                            ->orWhere('ip_address', 'like', "%{$search}%")
-                            ->orWhereHas('user', function ($userQuery) use ($search) {
-                                $userQuery->where('name', 'like', "%{$search}%")
-                                    ->orWhere('employee_number', 'like', "%{$search}%")
-                                    ->orWhere('company_email', 'like', "%{$search}%");
-                            });
-                    });
-                }
-            )
-            ->when(
-                !empty($filters['module']),
-                fn ($query) => $query->where('module', $filters['module'])
-            )
-            ->when(
-                !empty($filters['action']),
-                fn ($query) => $query->where('action', $filters['action'])
-            )
-            ->when(
-                !empty($filters['date_from']),
-                fn ($query) => $query->whereDate('created_at', '>=', $filters['date_from'])
-            )
-            ->when(
-                !empty($filters['date_to']),
-                fn ($query) => $query->whereDate('created_at', '<=', $filters['date_to'])
-            )
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
+        return (new AuditLogFilter)->paginate($query, $filters);
     }
 
     public function getModules(): Collection
@@ -78,5 +43,18 @@ class AuditLogRepository implements AuditLogRepositoryInterface
             ->distinct()
             ->orderBy('action')
             ->pluck('action');
+    }
+
+    public function getActors(): Collection
+    {
+        $userIds = $this->model->newQuery()
+            ->whereNotNull('user_id')
+            ->distinct()
+            ->pluck('user_id');
+
+        return User::query()
+            ->whereIn('id', $userIds)
+            ->orderBy('name')
+            ->get(['id', 'name']);
     }
 }

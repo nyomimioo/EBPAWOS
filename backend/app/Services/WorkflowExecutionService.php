@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\NotificationServiceInterface;
+use App\Filters\TaskFilter;
 use App\Models\ApprovalAction;
 use App\Models\Department;
 use App\Models\LookupValue;
@@ -10,11 +11,15 @@ use App\Models\Request as EmployeeRequest;
 use App\Models\Role;
 use App\Models\Task;
 use App\Models\User;
+use App\Models\Workflow;
 use App\Models\WorkflowInstance;
 use App\Models\WorkflowStep;
+use App\Models\WorkflowVersion;
+use App\Support\Workflow\WorkflowApprovalAuthority;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -26,51 +31,83 @@ class WorkflowExecutionService
         private readonly WorkflowStepAssigneeEligibility $eligibility,
         private readonly OfficerActingAuthorityResolver $officerAuthority,
         private readonly SelectedRoleContext $selectedRoleContext,
+        private readonly DataAccessScopeService $dataAccessScope,
         private readonly NotificationServiceInterface $notifications,
         private readonly RequestResubmissionSchemaResolver $resubmissionSchemaResolver
     ) {}
 
-    public function actionableTasksFor(User $actor, Role $selectedRole): LengthAwarePaginator
+    public function actionableTasksFor(
+        User $actor,
+        Role $selectedRole,
+        array $filters = []
+    ): LengthAwarePaginator
+    {
+        return (new TaskFilter)->paginate(
+            $this->actionableTasksQuery($actor, $selectedRole),
+            $filters,
+            25
+        );
+    }
+
+    public function actionableTaskFilterOptionsFor(User $actor, Role $selectedRole): array
+    {
+        $tasks = $this->actionableTasksQuery($actor, $selectedRole);
+        $statusIds = (clone $tasks)->distinct()->pluck('tasks.status_id');
+        $assigneeIds = (clone $tasks)
+            ->whereNotNull('tasks.assigned_to')
+            ->distinct()
+            ->pluck('tasks.assigned_to');
+        $workflowVersionIds = (clone $tasks)
+            ->distinct()
+            ->pluck('tasks.workflow_version_id');
+        $workflowStepIds = (clone $tasks)
+            ->distinct()
+            ->pluck('tasks.workflow_step_id');
+        $workflowIds = WorkflowVersion::query()
+            ->whereIn('id', $workflowVersionIds)
+            ->distinct()
+            ->pluck('workflow_id');
+        $stepAssignments = WorkflowStep::query()
+            ->whereIn('id', $workflowStepIds)
+            ->get(['assigned_role_id', 'eligibility_role_id']);
+        $roleIds = $stepAssignments
+            ->flatMap(fn (WorkflowStep $step) => [
+                $step->assigned_role_id,
+                $step->eligibility_role_id,
+            ])
+            ->filter()
+            ->unique()
+            ->values();
+
+        return [
+            'statuses' => LookupValue::query()
+                ->whereIn('id', $statusIds)
+                ->orderBy('sort_order')
+                ->get(['id', 'label']),
+            'roles' => Role::query()
+                ->where('is_active', true)
+                ->whereIn('id', $roleIds)
+                ->orderBy('role_name')
+                ->get(['id', 'role_name']),
+            'assignees' => User::query()
+                ->whereIn('id', $assigneeIds)
+                ->orderBy('name')
+                ->get(['id', 'name']),
+            'workflows' => Workflow::query()
+                ->whereIn('id', $workflowIds)
+                ->orderBy('workflow_name')
+                ->get(['id', 'workflow_name']),
+        ];
+    }
+
+    private function actionableTasksQuery(User $actor, Role $selectedRole): Builder
     {
         $openStatusIds = $this->lookupIds('TASK_STATUS', ['PENDING', 'IN_PROGRESS']);
 
-        $candidates = Task::query()
+        return $this->dataAccessScope
+            ->tasks($actor, $selectedRole)
             ->with(['request.requestType', 'workflowStep.assignedRole', 'workflowStep.eligibilityRole'])
-            ->whereIn('status_id', $openStatusIds)
-            ->where(function ($query) use ($actor, $selectedRole): void {
-                $query->where('assigned_to', $actor->id)
-                    ->orWhere(function ($delegated) use ($actor, $selectedRole): void {
-                        $delegated
-                            ->whereHas('request', fn ($request) => $request
-                                ->where('department_id', $actor->department_id))
-                            ->whereHas('workflowStep', function ($step) use ($selectedRole): void {
-                                $step->where(function ($target) use ($selectedRole): void {
-                                    $target->where(function ($role) use ($selectedRole): void {
-                                        $role->where('assignee_type', 'ROLE')
-                                            ->where('assigned_role_id', $selectedRole->id);
-                                    })->orWhere(function ($role) use ($selectedRole): void {
-                                        $role->where('assignee_type', 'USER')
-                                            ->where('eligibility_role_id', $selectedRole->id);
-                                    });
-                                });
-                            });
-                    });
-            })
-            ->orderByDesc('created_at')
-            ->paginate(25)
-            ->withQueryString();
-
-        $candidates->setCollection($candidates->getCollection()->filter(function (Task $task) use ($actor, $selectedRole): bool {
-            try {
-                $this->authorizeTask($task, $actor, $selectedRole, 'approvals.view');
-
-                return true;
-            } catch (AuthorizationException|ValidationException) {
-                return false;
-            }
-        })->values());
-
-        return $candidates;
+            ->whereIn('tasks.status_id', $openStatusIds);
     }
 
     public function assertCanView(Task $task, User $actor, HttpRequest $request): void
@@ -214,11 +251,11 @@ class WorkflowExecutionService
                         'status_id' => $this->statusForStep($toStep),
                     ]);
                     $nextTask = $this->createTask($instance, $employeeRequest, $toStep, $nextAssignee, $actor, $now);
-                    $this->notifications->createForUser(
+                    $this->notifications->createForUserWithSystemMessage(
                         $nextAssignee,
                         'TASK_ASSIGNED',
-                        'Approval task assigned',
-                        "A new approval task is ready for request {$employeeRequest->reference_number}.",
+                        'TASK_ASSIGNED',
+                        ['reference' => $employeeRequest->reference_number],
                         Task::class,
                         (int) $nextTask->id
                     );
@@ -233,8 +270,8 @@ class WorkflowExecutionService
                     $this->notifyRequestOwner(
                         $employeeRequest,
                         'REQUEST_APPROVED',
-                        'Request approved',
-                        "Your request {$employeeRequest->reference_number} has been approved."
+                        'REQUEST_APPROVED',
+                        ['reference' => $employeeRequest->reference_number]
                     );
                 }
             } elseif ($actionCode === 'REJECT') {
@@ -248,8 +285,11 @@ class WorkflowExecutionService
                 $this->notifyRequestOwner(
                     $employeeRequest,
                     'REQUEST_REJECTED',
-                    'Request rejected',
-                    "Your request {$employeeRequest->reference_number} was rejected. Reason: {$comments}"
+                    'REQUEST_REJECTED',
+                    [
+                        'reference' => $employeeRequest->reference_number,
+                        'reason' => (string) $comments,
+                    ]
                 );
             } else {
                 $instance->update([
@@ -261,8 +301,11 @@ class WorkflowExecutionService
                 $this->notifyRequestOwner(
                     $employeeRequest,
                     'REQUEST_RETURNED',
-                    'Request returned for correction',
-                    "Your request {$employeeRequest->reference_number} was returned. Reason: {$comments}"
+                    'REQUEST_RETURNED',
+                    [
+                        'reference' => $employeeRequest->reference_number,
+                        'reason' => (string) $comments,
+                    ]
                 );
             }
 
@@ -414,11 +457,11 @@ class WorkflowExecutionService
                 'ip_address' => $ipAddress,
                 'created_at' => $now,
             ]);
-            $this->notifications->createForUser(
+            $this->notifications->createForUserWithSystemMessage(
                 $assignee,
                 'TASK_ASSIGNED',
-                'Approval task assigned',
-                "A corrected request {$lockedRequest->reference_number} is ready for review.",
+                'TASK_ASSIGNED',
+                ['reference' => $lockedRequest->reference_number],
                 Task::class,
                 (int) $task->id
             );
@@ -474,6 +517,16 @@ class WorkflowExecutionService
     ): void {
         if (! $actor->can($permission)) {
             throw new AuthorizationException('Your selected role cannot perform this workflow action.');
+        }
+
+        if (
+            $permission !== 'approvals.view'
+            && $actor->roles()
+                ->where('roles.role_name', WorkflowApprovalAuthority::SYSTEM_ADMINISTRATOR_ROLE)
+                ->where('roles.is_active', true)
+                ->exists()
+        ) {
+            throw new AuthorizationException('A user assigned the System Administrator role cannot approve, reject, or return workflow tasks.');
         }
 
         $instance = $task->workflowInstance;
@@ -613,14 +666,14 @@ class WorkflowExecutionService
     private function notifyRequestOwner(
         EmployeeRequest $request,
         string $type,
-        string $title,
-        string $message
+        string $messageCode,
+        array $parameters
     ): void {
-        $this->notifications->createForUser(
+        $this->notifications->createForUserWithSystemMessage(
             $request->user,
             $type,
-            $title,
-            $message,
+            $messageCode,
+            $parameters,
             EmployeeRequest::class,
             (int) $request->id
         );

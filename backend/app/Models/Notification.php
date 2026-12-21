@@ -13,6 +13,7 @@ class Notification extends Model
         'user_id',
         'notification_type_id',
         'system_message_id',
+        'message_parameters',
         'title',
         'message',
         'related_type',
@@ -24,6 +25,7 @@ class Notification extends Model
     {
         return [
             'read_at' => 'datetime',
+            'message_parameters' => 'array',
         ];
     }
 

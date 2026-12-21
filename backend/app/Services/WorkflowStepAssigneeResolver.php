@@ -15,7 +15,11 @@ class WorkflowStepAssigneeResolver
         private readonly OfficerActingAuthorityResolver $officerAuthority
     ) {}
 
-    public function resolve(WorkflowStep $step, User $requester): User
+    public function resolve(
+        WorkflowStep $step,
+        User $requester,
+        bool $lockForUpdate = true
+    ): User
     {
         if ($step->assignee_type === 'USER') {
             if (
@@ -35,7 +39,12 @@ class WorkflowStepAssigneeResolver
                 ->find($step->eligibility_department_id);
 
             if ($role && $department && $this->officerAuthority->isOfficerRole($role)) {
-                return $this->officerAuthority->resolve($department, $role, $requester);
+                return $this->officerAuthority->resolve(
+                    $department,
+                    $role,
+                    $requester,
+                    $lockForUpdate
+                );
             }
 
             $assignee = $role && $department && $step->assigned_user_id !== null
@@ -115,7 +124,12 @@ class WorkflowStepAssigneeResolver
         }
 
         if ($this->officerAuthority->isOfficerRole($role)) {
-            return $this->officerAuthority->resolve($department, $role, $requester);
+            return $this->officerAuthority->resolve(
+                $department,
+                $role,
+                $requester,
+                $lockForUpdate
+            );
         }
 
         $assignee = $this->eligibility

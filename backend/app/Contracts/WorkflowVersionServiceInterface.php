@@ -11,8 +11,18 @@ interface WorkflowVersionServiceInterface
 {
     public function getVersions(int $workflowId): Collection;
 
+    public function availableFormSchemaVersions(Workflow $workflow): Collection;
+
     public function createVersion(
         Workflow $workflow,
+        User $actor,
+        ?string $ipAddress = null
+    ): WorkflowVersion;
+
+    public function pinFormSchemaVersion(
+        Workflow $workflow,
+        WorkflowVersion $version,
+        int $schemaVersionId,
         User $actor,
         ?string $ipAddress = null
     ): WorkflowVersion;

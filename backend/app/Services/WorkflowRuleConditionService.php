@@ -223,7 +223,7 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
             $field = RequestFormField::query()
                 ->where('request_form_schema_version_id', $schemaVersionId)
                 ->where('field_key', $fieldKey)
-                ->with('schemaVersion')
+                ->with('schemaVersion', 'options')
                 ->first();
 
             if (! $field || ! $this->operatorRegistry->operatorsForField($field)) {
@@ -233,12 +233,28 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
             }
 
             $validated = $this->definitionValidator->validate($field, $data);
-            return [
+            if (
+                $validated['condition_values'] !== null
+                && ! Schema::hasColumn('workflow_rule_conditions', 'condition_values')
+            ) {
+                throw ValidationException::withMessages([
+                    'condition_values' => 'Apply the workflow condition values migration before configuring Is Any Of or Is None Of.',
+                ]);
+            }
+
+            $conditionData = [
                 'condition_group_id' => $groupId,
                 'request_form_field_id' => $field->id,
                 'field_key' => $field->field_key,
-                ...$validated,
+                'operator' => $validated['operator'],
+                'condition_value' => $validated['condition_value'],
+                'condition_value_to' => $validated['condition_value_to'],
             ];
+            if (Schema::hasColumn('workflow_rule_conditions', 'condition_values')) {
+                $conditionData['condition_values'] = $validated['condition_values'];
+            }
+
+            return $conditionData;
         }
 
         $requestTypeName = $rule->workflowVersion?->workflow?->requestType?->type_name;
@@ -258,70 +274,19 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
             ]);
         }
 
-        $operator = strtoupper((string) ($data['operator'] ?? ''));
-        $allowedOperators = $this->fieldRegistry->getOperatorsForField(
-            $requestTypeName,
-            $fieldKey
-        );
-
-        if (!array_key_exists($operator, $allowedOperators)) {
-            throw ValidationException::withMessages([
-                'operator' => 'The selected operator is not supported for this field.',
-            ]);
-        }
-
-        $type = $field['type'];
-
-        $valueRules = match ($type) {
-            'string' => ['required', 'string', 'max:255'],
-            'integer' => ['required', 'integer'],
-            'decimal' => ['required', 'numeric'],
-            'date' => ['required', 'date_format:Y-m-d'],
-            'time' => ['required', 'date_format:H:i'],
-            default => ['required', 'string', 'max:255'],
-        };
-
-        $rules = [
-            'field_key' => ['required', 'string', 'max:100'],
-            'operator' => ['required', 'string', 'max:30'],
-            'condition_value' => $valueRules,
-            'condition_value_to' => [
-                $operator === 'BETWEEN' ? 'required' : 'nullable',
-                ...array_slice($valueRules, 1),
-            ],
-        ];
-
-        $validated = validator($data, $rules)->validate();
-
-        if ($operator === 'BETWEEN') {
-            $first = $validated['condition_value'];
-            $second = $validated['condition_value_to'];
-
-            $isInvalidRange = match ($type) {
-                'integer', 'decimal' => (float) $first > (float) $second,
-                'date', 'time' => strcmp($first, $second) > 0,
-                default => false,
-            };
-
-            if ($isInvalidRange) {
-                throw ValidationException::withMessages([
-                    'condition_value_to' => 'The ending value must not be less than the starting value.',
-                ]);
-            }
-        } else {
-            $validated['condition_value_to'] = null;
-        }
+        $validated = $this->definitionValidator->validateLegacy($field['type'], $data);
 
         return [
             ...(Schema::hasColumn('workflow_rule_conditions', 'condition_group_id')
                 ? ['condition_group_id' => $groupId]
                 : []),
-            'field_key' => $validated['field_key'],
-            'operator' => $operator,
-            'condition_value' => (string) $validated['condition_value'],
-            'condition_value_to' => isset($validated['condition_value_to'])
-                ? (string) $validated['condition_value_to']
-                : null,
+            'field_key' => $fieldKey,
+            'operator' => strtoupper((string) ($data['operator'] ?? '')),
+            'condition_value' => $validated['condition_value'],
+            'condition_value_to' => $validated['condition_value_to'],
+            ...(Schema::hasColumn('workflow_rule_conditions', 'condition_values')
+                ? ['condition_values' => $validated['condition_values']]
+                : []),
         ];
     }
 

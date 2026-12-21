@@ -12,4 +12,6 @@ interface AuditLogServiceInterface
     public function getModules(): Collection;
 
     public function getActions(?string $module = null): Collection;
+
+    public function getActors(): Collection;
 }

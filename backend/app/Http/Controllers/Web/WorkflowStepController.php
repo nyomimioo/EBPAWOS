@@ -14,6 +14,7 @@ use App\Models\Workflow;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowVersion;
 use App\Services\WorkflowStepAssigneeEligibility;
+use App\Support\Workflow\WorkflowApprovalAuthority;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -34,29 +35,52 @@ class WorkflowStepController extends Controller
     {
         $this->authorize('workflows.view');
         $this->ensureVersionBelongsToWorkflow($workflow, $version);
+        $version->load('status');
+        $canEditVersion = $version->status?->value_code === 'DRAFT'
+            && (
+                ! Schema::hasTable('workflow_instances')
+                || ! $version->instances()->exists()
+            );
 
         return view('workflow-steps.index', [
             'workflow' => $workflow->load('requestType'),
-            'version' => $version->load('status'),
+            'version' => $version,
+            'canEditVersion' => $canEditVersion,
             'steps' => $this->stepService->getSteps($version->id),
             'routes' => $this->routesForVersion($version, true),
         ]);
     }
 
-    public function create(Workflow $workflow, WorkflowVersion $version): View
+    public function create(
+        Request $request,
+        Workflow $workflow,
+        WorkflowVersion $version
+    ): View
     {
         $this->authorize('workflows.update');
         $this->ensureVersionBelongsToWorkflow($workflow, $version);
         $this->ensureDraft($version);
 
+        $routes = $this->routesForVersion($version);
+        $requestedRouteId = $request->query('approval_route_id');
+        $selectedRoute = $requestedRouteId === null
+            ? $routes->firstWhere('is_default', true)
+            : $routes->firstWhere('id', (int) $requestedRouteId);
+
+        if ($requestedRouteId !== null) {
+            abort_unless($selectedRoute, 404);
+        }
+
         return view('workflow-steps.create', [
             'workflow' => $workflow,
             'version' => $version,
+            'selectedRoute' => $selectedRoute,
             'roles' => Role::query()
                 ->where('is_active', true)
+                ->where('role_name', '!=', WorkflowApprovalAuthority::SYSTEM_ADMINISTRATOR_ROLE)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
-            'routes' => $this->routesForVersion($version),
+            'routes' => $routes,
         ]);
     }
 
@@ -75,7 +99,7 @@ class WorkflowStepController extends Controller
         );
 
         return $this->redirectToSteps($workflow, $version)
-            ->with('success', 'Workflow step created successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_STEP_CREATED'));
     }
 
     public function edit(
@@ -91,6 +115,7 @@ class WorkflowStepController extends Controller
         $step->load([
             'assignedUser.department',
             'assignedUser.roles',
+            'approvalRoute',
             'eligibilityRole',
             'eligibilityDepartment',
         ]);
@@ -101,6 +126,7 @@ class WorkflowStepController extends Controller
             'step' => $step,
             'roles' => Role::query()
                 ->where('is_active', true)
+                ->where('role_name', '!=', WorkflowApprovalAuthority::SYSTEM_ADMINISTRATOR_ROLE)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
             'routes' => $this->routesForVersion($version),
@@ -143,7 +169,7 @@ class WorkflowStepController extends Controller
         );
 
         return $this->redirectToSteps($workflow, $version)
-            ->with('success', 'Workflow step updated successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_STEP_UPDATED'));
     }
 
     public function move(
@@ -169,7 +195,7 @@ class WorkflowStepController extends Controller
         );
 
         return $this->redirectToSteps($workflow, $version)
-            ->with('success', 'Workflow step order updated.');
+            ->with('success', $this->systemMessageText('WORKFLOW_STEP_ORDER_UPDATED'));
     }
 
     public function destroy(
@@ -190,7 +216,7 @@ class WorkflowStepController extends Controller
         );
 
         return $this->redirectToSteps($workflow, $version)
-            ->with('success', 'Workflow step deleted successfully.');
+            ->with('success', $this->systemMessageText('WORKFLOW_STEP_DELETED'));
     }
 
     public function departmentsForRole(Request $request): JsonResponse
@@ -208,6 +234,11 @@ class WorkflowStepController extends Controller
         $role = Role::query()
             ->where('is_active', true)
             ->findOrFail($validated['role_id']);
+        abort_unless(
+            WorkflowApprovalAuthority::mayActInRole($role->role_name),
+            422,
+            'The System Administrator role cannot be configured as a workflow approver.'
+        );
 
         $departments = Department::query()
             ->where('is_active', true);
@@ -379,6 +410,11 @@ class WorkflowStepController extends Controller
     private function ensureDraft(WorkflowVersion $version): void
     {
         abort_unless($version->status?->value_code === 'DRAFT', 403);
+        abort_if(
+            Schema::hasTable('workflow_instances') && $version->instances()->exists(),
+            403,
+            'A Workflow Version used by a submitted request is configuration-locked.'
+        );
     }
 
     private function redirectToSteps(

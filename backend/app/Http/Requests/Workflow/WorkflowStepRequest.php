@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkflowVersion;
 use App\Services\WorkflowStepAssigneeEligibility;
+use App\Support\Workflow\WorkflowApprovalAuthority;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -101,6 +102,15 @@ abstract class WorkflowStepRequest extends FormRequest
                 if ($this->input('assignee_type') === 'ROLE') {
                     $role = Role::query()->find($this->input('assigned_role_id'));
 
+                    if ($role && ! WorkflowApprovalAuthority::mayActInRole($role->role_name)) {
+                        $validator->errors()->add(
+                            'assigned_role_id',
+                            'The System Administrator role cannot be configured as a workflow approver.'
+                        );
+
+                        return;
+                    }
+
                     if ($role?->role_name === 'Department Manager') {
                         return;
                     }
@@ -121,6 +131,16 @@ abstract class WorkflowStepRequest extends FormRequest
                 }
 
                 if ($this->input('assignee_type') === 'USER') {
+                    $role = Role::query()->find($this->input('filter_role_id'));
+                    if ($role && ! WorkflowApprovalAuthority::mayActInRole($role->role_name)) {
+                        $validator->errors()->add(
+                            'filter_role_id',
+                            'The System Administrator role cannot be configured as a workflow approver.'
+                        );
+
+                        return;
+                    }
+
                     $exists = $this->eligibleUsersQuery(
                         (int) $this->input('filter_role_id'),
                         (int) $this->input('filter_department_id')

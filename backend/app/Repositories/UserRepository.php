@@ -3,10 +3,12 @@
 namespace App\Repositories;
 
 use App\Contracts\UserRepositoryInterface;
+use App\Filters\EmployeeFilter;
 use App\Models\LookupCategory;
 use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\DataAccessScopeService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -14,18 +16,31 @@ use LogicException;
 
 class UserRepository extends BaseRepository implements UserRepositoryInterface
 {
-    public function __construct(User $model)
-    {
+    public function __construct(
+        User $model,
+        private readonly DataAccessScopeService $dataAccessScope
+    ) {
         parent::__construct($model);
     }
 
     public function search(
+        User $viewer,
+        Role $selectedRole,
         string $search = '',
         ?int $departmentId = null,
         ?int $positionId = null,
-        ?int $accountStatusId = null
+        ?int $accountStatusId = null,
+        array $filters = []
     ): LengthAwarePaginator {
-        return $this->model->newQuery()
+        $filters += [
+            'search' => $search,
+            'department_id' => $departmentId,
+            'position_id' => $positionId,
+            'account_status_id' => $accountStatusId,
+        ];
+
+        $query = $this->dataAccessScope
+            ->employees($viewer, $selectedRole)
             ->with([
                 'department',
                 'position',
@@ -33,33 +48,19 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
                 'onboardingStatus',
                 'roles',
             ])
-            ->when(trim($search) !== '', function ($query) use ($search) {
-                $search = trim($search);
+            ->select('users.*');
 
-                $query->where(function ($query) use ($search) {
-                    $query->where('employee_number', 'like', "%{$search}%")
-                        ->orWhere('name', 'like', "%{$search}%")
-                        ->orWhere('personal_email', 'like', "%{$search}%")
-                        ->orWhere('company_email', 'like', "%{$search}%");
-                });
-            })
-            ->when($departmentId !== null, function ($query) use ($departmentId) {
-                $query->where('department_id', $departmentId);
-            })
-            ->when($positionId !== null, function ($query) use ($positionId) {
-                $query->where('position_id', $positionId);
-            })
-            ->when($accountStatusId !== null, function ($query) use ($accountStatusId) {
-                $query->where('account_status_id', $accountStatusId);
-            })
-            ->orderBy('employee_number')
-            ->paginate(15)
-            ->withQueryString();
+        return (new EmployeeFilter)->paginate($query, $filters);
     }
 
-    public function findWithDetails(int $id): User
+    public function findWithDetails(
+        int $id,
+        User $viewer,
+        Role $selectedRole
+    ): User
     {
-        return $this->model->newQuery()
+        return $this->dataAccessScope
+            ->employees($viewer, $selectedRole)
             ->with([
                 'department',
                 'position',

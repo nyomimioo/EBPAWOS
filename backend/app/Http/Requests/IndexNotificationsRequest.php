@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Filters\NotificationFilter;
 use App\Models\LookupCategory;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -20,8 +21,7 @@ class IndexNotificationsRequest extends FormRequest
             ->where('is_active', true)
             ->value('id');
 
-        return [
-            'search' => ['nullable', 'string', 'max:255'],
+        $rules = array_replace((new NotificationFilter)->rules(), [
             'notification_type_id' => [
                 'nullable',
                 'integer',
@@ -33,6 +33,12 @@ class IndexNotificationsRequest extends FormRequest
                 'nullable',
                 Rule::in(['read', 'unread']),
             ],
-        ];
+        ]);
+
+        if ($this->query('date_from') !== null && $this->query('date_from') !== '') {
+            $rules['date_to'][] = 'after_or_equal:date_from';
+        }
+
+        return $rules;
     }
 }

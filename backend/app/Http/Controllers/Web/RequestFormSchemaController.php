@@ -8,6 +8,7 @@ use App\Models\RequestFormField;
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
 use App\Services\RequestFormSchemaService;
+use App\Support\RequestForms\ComputedFieldCalculatorRegistry;
 use App\Support\RequestForms\RequestFormFieldTypes;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -16,7 +17,8 @@ use Illuminate\Http\Request;
 class RequestFormSchemaController extends Controller
 {
     public function __construct(
-        private readonly RequestFormSchemaService $schemaService
+        private readonly RequestFormSchemaService $schemaService,
+        private readonly ComputedFieldCalculatorRegistry $calculatorRegistry
     ) {}
 
     public function index(RequestType $requestType): View
@@ -37,7 +39,9 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $version])
-            ->with('success', "Draft schema version {$version->version_number} created.");
+            ->with('success', $this->systemMessageText('REQUEST_FORM_SCHEMA_DRAFT_CREATED', [
+                'version' => $version->version_number,
+            ]));
     }
 
     public function show(RequestType $requestType, RequestFormSchemaVersion $schemaVersion): View
@@ -58,6 +62,12 @@ class RequestFormSchemaController extends Controller
             'schemaVersion' => $schemaVersion,
             'field' => null,
             'fieldTypes' => RequestFormFieldTypes::LABELS,
+            'calculatorKeys' => $this->calculatorRegistry->availableKeys(),
+            'dateFields' => $schemaVersion->fields()
+                ->where('source', 'INPUT')
+                ->where('field_type', 'date')
+                ->orderBy('sort_order')
+                ->get(['field_key', 'label']),
         ]);
     }
 
@@ -75,6 +85,12 @@ class RequestFormSchemaController extends Controller
             'schemaVersion' => $schemaVersion,
             'field' => $field,
             'fieldTypes' => RequestFormFieldTypes::LABELS,
+            'calculatorKeys' => $this->calculatorRegistry->availableKeys(),
+            'dateFields' => $schemaVersion->fields()
+                ->where('source', 'INPUT')
+                ->where('field_type', 'date')
+                ->orderBy('sort_order')
+                ->get(['field_key', 'label']),
         ]);
     }
 
@@ -93,7 +109,7 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $schemaVersion])
-            ->with('success', 'Form field saved.');
+            ->with('success', $this->systemMessageText('REQUEST_FORM_FIELD_SAVED'));
     }
 
     public function updateField(
@@ -114,7 +130,7 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $schemaVersion])
-            ->with('success', 'Form field updated.');
+            ->with('success', $this->systemMessageText('REQUEST_FORM_FIELD_UPDATED'));
     }
 
     public function destroyField(
@@ -134,7 +150,7 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $schemaVersion])
-            ->with('success', 'Form field removed.');
+            ->with('success', $this->systemMessageText('REQUEST_FORM_FIELD_REMOVED'));
     }
 
     public function reorderFields(
@@ -156,7 +172,7 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $schemaVersion])
-            ->with('success', 'Field order saved.');
+            ->with('success', $this->systemMessageText('REQUEST_FORM_FIELD_ORDER_SAVED'));
     }
 
     public function preview(RequestType $requestType, RequestFormSchemaVersion $schemaVersion): View
@@ -181,7 +197,9 @@ class RequestFormSchemaController extends Controller
 
         return redirect()
             ->route('request-types.form-schemas.show', [$requestType, $schemaVersion])
-            ->with('success', "Schema version {$schemaVersion->version_number} published.");
+            ->with('success', $this->systemMessageText('REQUEST_FORM_SCHEMA_PUBLISHED', [
+                'version' => $schemaVersion->version_number,
+            ]));
     }
 
     private function versionFor(
