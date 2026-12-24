@@ -9,6 +9,7 @@ use App\Http\Requests\Workflow\UpdateWorkflowStepRequest;
 use App\Http\Requests\Workflow\WorkflowStepRequest;
 use App\Models\Department;
 use App\Models\LookupValue;
+use App\Models\OfficerResponsibilityDefinition;
 use App\Models\Role;
 use App\Models\Workflow;
 use App\Models\WorkflowStep;
@@ -55,8 +56,7 @@ class WorkflowStepController extends Controller
         Request $request,
         Workflow $workflow,
         WorkflowVersion $version
-    ): View
-    {
+    ): View {
         $this->authorize('workflows.update');
         $this->ensureVersionBelongsToWorkflow($workflow, $version);
         $this->ensureDraft($version);
@@ -80,6 +80,7 @@ class WorkflowStepController extends Controller
                 ->where('role_name', '!=', WorkflowApprovalAuthority::SYSTEM_ADMINISTRATOR_ROLE)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
+            'responsibilities' => $this->responsibilitiesForWorkflow($workflow),
             'routes' => $routes,
         ]);
     }
@@ -118,6 +119,7 @@ class WorkflowStepController extends Controller
             'approvalRoute',
             'eligibilityRole',
             'eligibilityDepartment',
+            'officerResponsibility',
         ]);
 
         return view('workflow-steps.edit', [
@@ -129,6 +131,7 @@ class WorkflowStepController extends Controller
                 ->where('role_name', '!=', WorkflowApprovalAuthority::SYSTEM_ADMINISTRATOR_ROLE)
                 ->orderBy('role_name')
                 ->get(['id', 'role_name']),
+            'responsibilities' => $this->responsibilitiesForWorkflow($workflow),
             'routes' => $this->routesForVersion($version),
         ]);
     }
@@ -149,6 +152,22 @@ class WorkflowStepController extends Controller
         }
 
         return $query->get();
+    }
+
+    private function responsibilitiesForWorkflow(Workflow $workflow): \Illuminate\Database\Eloquent\Collection
+    {
+        if (! Schema::hasTable('officer_responsibility_definitions')) {
+            return new \Illuminate\Database\Eloquent\Collection;
+        }
+
+        return OfficerResponsibilityDefinition::query()
+            ->with('officerRole:id,role_name')
+            ->where('is_active', true)
+            ->whereHas('requestTypes', fn ($query) => $query
+                ->whereKey($workflow->request_type_id)
+                ->where('request_types.is_active', true))
+            ->orderBy('name')
+            ->get();
     }
 
     public function update(
@@ -376,6 +395,7 @@ class WorkflowStepController extends Controller
             'assignee_type',
             'assigned_role_id',
             'assigned_user_id',
+            'officer_responsibility_id',
             'filter_role_id',
             'filter_department_id',
         ]);

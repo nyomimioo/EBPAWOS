@@ -22,6 +22,12 @@ interface WorkflowServiceInterface
         string $ipAddress
     ): Workflow;
 
+    public function deleteUnusedDraftWorkflow(
+        Workflow $workflow,
+        User $actor,
+        string $ipAddress
+    ): void;
+
     public function activateWorkflow(
         Workflow $workflow,
         User $actor,

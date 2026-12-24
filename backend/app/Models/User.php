@@ -4,12 +4,13 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable
 {
@@ -17,6 +18,8 @@ class User extends Authenticatable
 
     /** @use HasFactory<UserFactory> */
     use HasFactory;
+
+    use Notifiable;
 
     protected $fillable = [
         'name',
@@ -66,6 +69,16 @@ class User extends Authenticatable
     public function accountStatus(): BelongsTo
     {
         return $this->belongsTo(LookupValue::class, 'account_status_id');
+    }
+
+    public function getEmailForPasswordReset(): string
+    {
+        return (string) $this->company_email;
+    }
+
+    public function routeNotificationForMail($notification = null): ?string
+    {
+        return $this->company_email;
     }
 
     public function onboardingStatus(): BelongsTo
@@ -194,6 +207,16 @@ class User extends Authenticatable
     public function employeeInvitationsSent(): HasMany
     {
         return $this->hasMany(EmployeeInvitation::class, 'sent_by');
+    }
+
+    public function employeeRegistration(): HasOne
+    {
+        return $this->hasOne(EmployeeRegistration::class, 'employee_user_id')->latestOfMany('id');
+    }
+
+    public function employeeRegistrations(): HasMany
+    {
+        return $this->hasMany(EmployeeRegistration::class, 'employee_user_id');
     }
 
     public function requests(): HasMany

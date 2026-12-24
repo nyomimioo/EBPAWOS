@@ -8,6 +8,7 @@ use App\Contracts\WorkflowRuleEvaluatorInterface;
 use App\Models\LookupValue;
 use App\Models\Request as EmployeeRequest;
 use App\Models\RequestType;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkflowVersion;
 use Illuminate\Support\Facades\DB;
@@ -25,19 +26,22 @@ class RequestSubmissionService
         private readonly NotificationServiceInterface $notificationService,
         private readonly SystemSettingService $systemSettingService,
         private readonly RequestFormSchemaSubmissionValidator $formSchemaSubmissionValidator,
-        private readonly WorkflowReleaseResolver $workflowReleaseResolver
+        private readonly WorkflowReleaseResolver $workflowReleaseResolver,
+        private readonly AnnualLeaveBalanceService $annualLeaveBalanceService
     ) {}
 
     public function submit(
         array $data,
         User $actor,
+        Role $submittedRole,
         ?string $ipAddress = null,
         ?int $publishedSchemaVersionId = null
     ): EmployeeRequest {
         return DB::transaction(function () use (
             $data,
             $actor,
-            $publishedSchemaVersionId
+            $publishedSchemaVersionId,
+            $submittedRole
         ): EmployeeRequest {
             $requester = User::query()
                 ->with(['accountStatus.category', 'department'])
@@ -76,6 +80,49 @@ class RequestSubmissionService
                 ]);
             }
 
+            $submittedRole = Role::query()
+                ->whereKey($submittedRole->id)
+                ->where('is_active', true)
+                ->whereHas('users', fn ($query) => $query->whereKey($requester->id))
+                ->first();
+            if (! $submittedRole) {
+                throw ValidationException::withMessages([
+                    'request' => 'Select an active role assigned to your account before submitting.',
+                ]);
+            }
+
+            if (! in_array($submittedRole->role_name, [
+                'Employee/Requester',
+                'Department Manager',
+                'HR Officer',
+                'Finance Officer',
+                'IT Officer',
+            ], true)) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'This role cannot submit requests.',
+                ]);
+            }
+            if (
+                in_array($submittedRole->role_name, ['Department Manager', 'HR Officer'], true)
+                && $requestType->type_name !== 'Leave Request'
+            ) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'Department Managers and HR Officers may submit only their own Leave Request.',
+                ]);
+            }
+            if (
+                $requestType->type_name === 'Leave Request'
+                && $submittedRole->role_name === 'Employee/Requester'
+                && $requester->roles()
+                    ->where('roles.is_active', true)
+                    ->whereIn('roles.role_name', ['Department Manager', 'HR Officer'])
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'request_type_id' => 'Choose your assigned Department Manager or HR Officer role so your Leave Request follows its Final Approver route.',
+                ]);
+            }
+
             $releaseVersion = $this->workflowReleaseResolver
                 ->publishedWorkflowVersionFor($requestType);
             $schemaVersion = $this->workflowReleaseResolver
@@ -102,7 +149,11 @@ class RequestSubmissionService
             }
 
             $data['request_data'] = $this->formSchemaSubmissionValidator
-                ->validateRequestData($schemaVersion, $data['request_data'] ?? null);
+                ->validateRequestData(
+                    $schemaVersion,
+                    $data['request_data'] ?? null,
+                    $requester
+                );
 
             if ($requestType->type_name === 'Leave Request') {
                 $requestData = $data['request_data'] ?? [];
@@ -146,6 +197,12 @@ class RequestSubmissionService
                         'request_data.end_date' => "Requested Leave duration is {$duration} day(s); maximum allowed duration is {$maximum} day(s).",
                     ]);
                 }
+
+                $this->annualLeaveBalanceService->assertRequestWithinBalance(
+                    $requester,
+                    $requestData,
+                    $duration
+                );
             }
 
             $requestStatus = $this->findLookupValue('REQUEST_STATUS', 'SUBMITTED');
@@ -153,6 +210,7 @@ class RequestSubmissionService
             $request = $this->requestRepository->createRequest([
                 'reference_number' => 'REQ-'.Str::upper((string) Str::uuid()),
                 'user_id' => $requester->id,
+                'submitted_role_id' => $submittedRole->id,
                 'request_type_id' => $requestType->id,
                 'department_id' => $requester->department_id,
                 'title' => trim($data['title']),
@@ -164,6 +222,7 @@ class RequestSubmissionService
             $request->request_form_schema_version_id = $schemaVersion->id;
             $request->save();
             $request->setRelation('requestType', $requestType);
+            $request->setRelation('submittedRole', $submittedRole);
 
             try {
                 $resolvedVersion = $this->workflowRuleEvaluator
@@ -232,7 +291,12 @@ class RequestSubmissionService
                 ]);
             }
 
-            $assignee = $this->assigneeResolver->resolve($firstStep, $requester);
+            $assignee = $this->assigneeResolver->resolveWithProvenance(
+                $firstStep,
+                $requester,
+                true,
+                $requestType
+            );
             $instanceStatus = $this->findLookupValue(
                 'WORKFLOW_INSTANCE_STATUS',
                 'IN_PROGRESS'
@@ -263,7 +327,7 @@ class RequestSubmissionService
 
             $task = $this->requestRepository->createTask([
                 'request_id' => $request->id,
-                'assigned_to' => $assignee->id,
+                'assigned_to' => $assignee->user->id,
                 'created_by' => $requester->id,
                 'workflow_instance_id' => $instance->id,
                 'workflow_version_id' => $version->id,
@@ -283,8 +347,18 @@ class RequestSubmissionService
                 'changed_at' => $submittedAt,
             ]);
 
-            $this->notificationService->createForUserWithSystemMessage(
+            app(TaskAssignmentHistoryWriter::class)->recordInitialAssignment(
+                $task,
+                $request,
+                $instance,
+                $firstStep,
+                $requester,
                 $assignee,
+                $submittedAt
+            );
+
+            $this->notificationService->createForUserWithSystemMessage(
+                $assignee->user,
                 'TASK_ASSIGNED',
                 'TASK_ASSIGNED',
                 ['reference' => $request->reference_number],
@@ -294,6 +368,7 @@ class RequestSubmissionService
 
             return $request->load([
                 'requestType',
+                'submittedRole',
                 'status',
                 'workflowInstance.workflowVersion',
                 'tasks.workflowStep',

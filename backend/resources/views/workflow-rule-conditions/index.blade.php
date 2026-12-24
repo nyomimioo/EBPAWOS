@@ -6,12 +6,6 @@
 
 @section('content')
 <div class="space-y-5">
-    @if(session('success'))
-    <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-        {{ session('success') }}
-    </div>
-    @endif
-
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         <p class="font-semibold">Unable to complete the condition action.</p>
@@ -113,7 +107,7 @@
                     <form method="POST" action="{{ route('workflows.versions.rules.groups.move', [$workflow, $version, $rule, $group]) }}">@csrf @method('PATCH')<input type="hidden" name="direction" value="down"><button class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">Move down</button></form>
                     @endif
                     @if($groups->count() > 1 && $group->conditions->isEmpty())
-                    <form method="POST" action="{{ route('workflows.versions.rules.groups.destroy', [$workflow, $version, $rule, $group]) }}" onsubmit="return confirm('Delete this empty condition group?')">@csrf @method('DELETE')<button class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700">Delete group</button></form>
+                    <form method="POST" action="{{ route('workflows.versions.rules.groups.destroy', [$workflow, $version, $rule, $group]) }}" data-confirm-message="{{ __('Delete this empty condition group?') }}">@csrf @method('DELETE')<button class="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700">Delete group</button></form>
                     @endif
                 </div>
                 @endif
@@ -185,7 +179,7 @@
                         <td class="whitespace-nowrap px-5 py-4">
                             @if($version->status?->value_code === 'DRAFT')
                             @can('workflows.update')
-                            <div class="flex items-center gap-2">
+                            <x-table.actions :label="'Actions for condition '.$condition->condition_order">
                                 <a href="{{ route('workflows.versions.rules.conditions.edit', [$workflow, $version, $rule, $condition]) }}"
                                     class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
                                     Edit
@@ -193,7 +187,7 @@
 
                                 <form method="POST"
                                     action="{{ route('workflows.versions.rules.conditions.destroy', [$workflow, $version, $rule, $condition]) }}"
-                                    onsubmit="return confirm('Delete this condition? This action will be recorded in the audit log.');">
+                                    data-confirm-message="{{ __('Delete this condition? This action will be recorded in the audit log.') }}">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit"
@@ -201,7 +195,7 @@
                                         Delete
                                     </button>
                                 </form>
-                            </div>
+                            </x-table.actions>
                             @endcan
                             @else
                             <span class="text-xs text-slate-400">Read only</span>

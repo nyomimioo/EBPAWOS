@@ -13,6 +13,25 @@
 </div>
 
 <div>
+    <label for="officer_role_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
+        Department Officer Role <span class="font-normal text-slate-400">(Optional)</span>
+    </label>
+    <select id="officer_role_id" name="officer_role_id"
+        class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
+        <option value="">Not configured</option>
+        @foreach($officerRoles as $role)
+        <option value="{{ $role->id }}" @selected((string) old('officer_role_id', $department->officer_role_id ?? '') === (string) $role->id)>
+            {{ $role->role_name }}
+        </option>
+        @endforeach
+    </select>
+    <p class="mt-1 text-xs text-slate-500">Department Managers can assign Primary and Backup Officers only for this role.</p>
+    @error('officer_role_id')
+    <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
+    @enderror
+</div>
+
+<div>
     <label for="description" class="mb-1.5 block text-sm font-semibold text-slate-700">
         Description <span class="font-normal text-slate-400">(Optional)</span>
     </label>

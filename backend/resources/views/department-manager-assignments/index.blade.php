@@ -6,12 +6,6 @@
 
 @section('content')
 <div class="space-y-5">
-    @if(session('success'))
-    <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-        {{ session('success') }}
-    </div>
-    @endif
-
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         <ul class="list-disc pl-5">
@@ -116,7 +110,7 @@
                             <p class="mt-1 text-xs text-slate-500">{{ $assignment->reason ?: 'No reason provided' }}</p>
                         </td>
                         <td class="px-5 py-4">
-                            <div class="flex flex-col items-start gap-2">
+                            <x-table.actions :label="'Actions for '.$assignment->department?->department_name">
                                 <a href="{{ route('department-manager-assignments.history', $assignment) }}"
                                     class="text-xs font-semibold text-[#285CA3] hover:underline">
                                     View History
@@ -140,7 +134,7 @@
                                 </details>
                                 @endif
                                 @endif
-                            </div>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty

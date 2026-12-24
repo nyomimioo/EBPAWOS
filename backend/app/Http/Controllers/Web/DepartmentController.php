@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\DeactivateDepartmentRequest;
 use App\Http\Requests\MergeDepartmentRequest;
 use App\Http\Requests\ReactivateDepartmentRequest;
+use App\Http\Requests\SeparateDepartmentRequest;
 use App\Http\Requests\StoreDepartmentRequest;
 use App\Http\Requests\UpdateDepartmentRequest;
 use App\Models\Department;
@@ -19,6 +20,7 @@ use App\Services\SelectedRoleContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class DepartmentController extends Controller
@@ -55,6 +57,42 @@ class DepartmentController extends Controller
             ->whereIn('id', $managerIds)
             ->orderBy('name')
             ->get(['id', 'name']);
+        $mergeCandidates = (clone $baseQuery)
+            ->where('departments.is_active', true)
+            ->whereNull('departments.merged_into_department_id')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('department_merge_snapshots')
+                    ->whereColumn(
+                        'department_merge_snapshots.merged_department_id',
+                        'departments.id'
+                    )
+                    ->whereNull('department_merge_snapshots.separated_at');
+            })
+            ->orderBy('departments.department_name')
+            ->get(['departments.id', 'departments.department_name']);
+        $mergeManagerOptions = User::query()
+            ->whereIn('department_id', $mergeCandidates->pluck('id'))
+            ->whereHas('accountStatus', function ($query) {
+                $query->where('value_code', 'ACTIVE')
+                    ->where('is_active', true)
+                    ->whereHas('category', fn ($category) => $category
+                        ->where('category_code', 'ACCOUNT_STATUS')
+                        ->where('is_active', true));
+            })
+            ->whereHas('roles', fn ($query) => $query
+                ->where('role_name', 'Department Manager')
+                ->where('roles.is_active', true))
+            ->with('department:id,department_name')
+            ->orderBy('name')
+            ->get(['id', 'name', 'department_id']);
+        $separableDepartmentIds = DB::table('department_merge_snapshots')
+            ->whereNull('separated_at')
+            ->groupBy('merged_department_id')
+            ->havingRaw('COUNT(*) >= 2')
+            ->pluck('merged_department_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
         $activeFilterLabels = array_filter([
             ! empty($filters['search']) ? 'Search applied' : null,
             ! empty($filters['status'])
@@ -80,19 +118,26 @@ class DepartmentController extends Controller
         return view('departments.index', [
             'departments' => $filter->paginate(
                 (clone $baseQuery)
-                    ->with(['mergedIntoDepartment'])
+                    ->with(['mergedIntoDepartment', 'officerRole'])
+                    ->withCount('mergedDepartments')
                     ->withCount(['users', 'requests']),
                 $filters
             ),
             'filters' => $filters,
             'managerOptions' => $managerOptions,
+            'mergeCandidates' => $mergeCandidates,
+            'mergeManagerOptions' => $mergeManagerOptions,
+            'officerRoles' => $this->officerRoles(),
+            'separableDepartmentIds' => $separableDepartmentIds,
             'activeFilterLabels' => $activeFilterLabels,
         ]);
     }
 
     public function create(): View
     {
-        return view('departments.create');
+        return view('departments.create', [
+            'officerRoles' => $this->officerRoles(),
+        ]);
     }
 
     public function store(StoreDepartmentRequest $request): RedirectResponse
@@ -108,7 +153,10 @@ class DepartmentController extends Controller
     {
         $this->ensureDepartmentIsAccessible($department, $request);
 
-        return view('departments.edit', compact('department'));
+        return view('departments.edit', [
+            'department' => $department,
+            'officerRoles' => $this->officerRoles(),
+        ]);
     }
 
     public function update(
@@ -144,24 +192,31 @@ class DepartmentController extends Controller
     }
 
     public function merge(
-        MergeDepartmentRequest $request,
+        MergeDepartmentRequest $request
+    ): RedirectResponse {
+        $data = $request->validated();
+        $accessibleIds = $this->dataAccessScope
+            ->departments($request->user(), $this->selectedRole($request))
+            ->whereIn('departments.id', $data['department_ids'])
+            ->pluck('departments.id')
+            ->map(fn ($id) => (int) $id);
+
+        abort_unless($accessibleIds->count() === count($data['department_ids']), 404);
+
+        $this->departmentService->mergeDepartments($data, $request->user(), $request->ip());
+
+        return redirect()
+            ->route('departments.index')
+            ->with('success', $this->systemMessageText('DEPARTMENTS_MERGED'));
+    }
+
+    public function separate(
+        SeparateDepartmentRequest $request,
         Department $department
     ): RedirectResponse {
         $this->ensureDepartmentIsAccessible($department, $request);
-        $destination = Department::query()
-            ->whereKey($request->validated('destination_department_id'))
-            ->whereIn(
-                'id',
-                $this->dataAccessScope->departments(
-                    $request->user(),
-                    $this->selectedRole($request)
-                )->select('departments.id')
-            )
-            ->firstOrFail();
-
-        $this->departmentService->mergeDepartments(
+        $this->departmentService->separateDepartment(
             $department,
-            $destination,
             $request->validated('reason'),
             $request->user(),
             $request->ip()
@@ -169,7 +224,7 @@ class DepartmentController extends Controller
 
         return redirect()
             ->route('departments.index')
-            ->with('success', $this->systemMessageText('DEPARTMENTS_MERGED'));
+            ->with('success', 'The original departments and their assignments have been restored.');
     }
 
     public function reactivate(
@@ -213,5 +268,14 @@ class DepartmentController extends Controller
             ->exists();
 
         abort_unless($accessible, 404);
+    }
+
+    private function officerRoles()
+    {
+        return Role::query()
+            ->where('is_active', true)
+            ->whereIn('role_name', ['HR Officer', 'IT Officer', 'Finance Officer'])
+            ->orderBy('role_name')
+            ->get(['id', 'role_name']);
     }
 }

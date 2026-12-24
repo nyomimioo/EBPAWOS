@@ -76,6 +76,22 @@
             </label>
         </div>
 
+        <section id="dynamic-data-source-wrap" class="hidden space-y-3 rounded-lg border border-blue-100 bg-blue-50 p-4">
+            <label class="block">
+                <span class="mb-1.5 block text-sm font-semibold text-slate-700">Data Source</span>
+                <select id="dynamic-data-source" name="validation_config[data_source]" disabled
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+                    <option value="">Static choice options</option>
+                    <option value="departments" @selected(($validationConfig['data_source'] ?? '') === 'departments')>Departments</option>
+                    <option value="department_positions" @selected(($validationConfig['data_source'] ?? '') === 'department_positions')>Department Positions</option>
+                </select>
+                <span id="dynamic-data-source-help" class="mt-1 block text-xs text-slate-600">Dynamic choices are loaded from current organization data.</span>
+            </label>
+            <p id="dynamic-data-source-mapping" class="hidden text-xs text-slate-700">
+                Option value: Department ID · Option label: Department name · The requester's current department is excluded.
+            </p>
+        </section>
+
         <label id="calculator-key-wrap" class="hidden block">
             <span class="mb-1.5 block text-sm font-semibold text-slate-700">Calculator key</span>
             <select id="calculator-key" name="calculator_key"
@@ -211,7 +227,21 @@
         const calculatorWrap = document.getElementById('calculator-key-wrap');
         const calculatorKey = document.getElementById('calculator-key');
         const dateDurationSettings = document.getElementById('date-duration-settings');
+        const dynamicDataSourceWrap = document.getElementById('dynamic-data-source-wrap');
+        const dynamicDataSource = document.getElementById('dynamic-data-source');
+        const dynamicDataSourceHelp = document.getElementById('dynamic-data-source-help');
+        const dynamicDataSourceMapping = document.getElementById('dynamic-data-source-mapping');
         let nextIndex = optionList.querySelectorAll('.option-row').length;
+        const dynamicSourceDetails = {
+            departments: {
+                help: 'Department choices are loaded from active departments for each requester.',
+                mapping: 'Option value: Department ID - Option label: Department name - The requester\'s current department is excluded.'
+            },
+            department_positions: {
+                help: 'Position choices are loaded when the requester selects a department.',
+                mapping: 'Option value: Position ID - Option label: Position name - Parent field: requested_department_id.'
+            }
+        };
 
         function addOptionRow() {
             const row = document.createElement('div');
@@ -230,7 +260,17 @@
         function updateFieldControls() {
             const computed = source.value === 'COMPUTED';
             const dropdown = ['select', 'radio'].includes(type.value) && !computed;
-            if (dropdown && !optionList.querySelector('.option-row')) {
+            const departmentSourceAvailable = type.value === 'select' && !computed;
+            dynamicDataSourceWrap.classList.toggle('hidden', !departmentSourceAvailable);
+            dynamicDataSource.disabled = !departmentSourceAvailable;
+            const dynamicSource = dynamicSourceDetails[dynamicDataSource.value];
+            const hasDynamicSource = departmentSourceAvailable && Boolean(dynamicSource);
+            dynamicDataSourceMapping.classList.toggle('hidden', !hasDynamicSource);
+            if (hasDynamicSource) {
+                dynamicDataSourceHelp.textContent = dynamicSource.help;
+                dynamicDataSourceMapping.textContent = dynamicSource.mapping;
+            }
+            if (dropdown && !hasDynamicSource && !optionList.querySelector('.option-row')) {
                 addOptionRow();
             }
             validationSection.classList.toggle('opacity-50', computed);
@@ -242,15 +282,16 @@
                     input.disabled = !visible;
                 });
             });
+            optionsSection.classList.toggle('hidden', hasDynamicSource);
             optionsSection.classList.toggle('opacity-50', !dropdown);
             optionList.querySelectorAll('input').forEach(function (input) {
-                input.disabled = !dropdown;
-                input.required = dropdown;
+                input.disabled = !dropdown || hasDynamicSource;
+                input.required = dropdown && !hasDynamicSource;
             });
             optionList.querySelectorAll('button').forEach(function (button) {
-                button.disabled = !dropdown;
+                button.disabled = !dropdown || hasDynamicSource;
             });
-            document.getElementById('add-option').disabled = !dropdown;
+            document.getElementById('add-option').disabled = !dropdown || hasDynamicSource;
             calculatorWrap.classList.toggle('hidden', !computed);
             calculatorKey.disabled = !computed;
             const dateDuration = computed && calculatorKey.value === 'date_duration_days';
@@ -284,6 +325,7 @@
 
         type.addEventListener('change', updateFieldControls);
         source.addEventListener('change', updateFieldControls);
+        dynamicDataSource.addEventListener('change', updateFieldControls);
         calculatorKey.addEventListener('change', updateFieldControls);
         updateFieldControls();
     }());

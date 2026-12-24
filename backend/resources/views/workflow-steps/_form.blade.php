@@ -6,6 +6,10 @@
             ?? $step?->approval_route_id
             ?? $routes->firstWhere('is_default', true)?->id
     );
+    $selectedResponsibilityId = old(
+        'officer_responsibility_id',
+        $step ? ($step->officer_responsibility_id ?? 'LEGACY') : ''
+    );
 @endphp
 
 <div>
@@ -73,6 +77,32 @@
         @error('assigned_role_id')
             <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
         @enderror
+    </div>
+
+    <div id="officer-responsibility-field" hidden>
+        <label for="officer_responsibility_id" class="mb-1.5 block text-sm font-semibold text-slate-700">
+            Officer Responsibility / Assignment Mode <span class="text-red-500">*</span>
+        </label>
+        <select id="officer_responsibility_id" name="officer_responsibility_id" disabled
+            class="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">
+            <option value="">Select assignment mode</option>
+            <option value="LEGACY" data-legacy="true" @selected((string) $selectedResponsibilityId === 'LEGACY')>
+                Retain legacy Officer assignment
+            </option>
+            @foreach($responsibilities as $responsibility)
+                <option value="{{ $responsibility->id }}"
+                    data-role-id="{{ $responsibility->officer_role_id }}"
+                    @selected((string) $selectedResponsibilityId === (string) $responsibility->id)>
+                    {{ $responsibility->name }}
+                </option>
+            @endforeach
+        </select>
+        @error('officer_responsibility_id')
+            <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
+        @enderror
+        <p class="mt-1.5 text-xs text-slate-500">
+            Select a responsibility limited to this workflow's Request Type, or explicitly retain the legacy assignment.
+        </p>
     </div>
 
     <p id="requester-department-message" hidden class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
@@ -176,6 +206,8 @@
         const userField = document.getElementById('user-field');
 
         const assignedRoleSelect = document.getElementById('assigned_role_id');
+        const officerResponsibilityField = document.getElementById('officer-responsibility-field');
+        const officerResponsibilitySelect = document.getElementById('officer_responsibility_id');
         const previewDepartmentSelect = document.getElementById('preview_department_id');
         const previewDepartmentField = document.getElementById('role-preview-department-field');
         const previewCard = document.getElementById('role-preview-card');
@@ -379,11 +411,46 @@
             userField.hidden = !isUser;
 
             assignedRoleSelect.disabled = !isRole;
+            updateOfficerResponsibilityField();
             previewDepartmentSelect.disabled = !isRole || !assignedRoleSelect.value;
 
             filterRoleSelect.disabled = !isUser;
             filterDepartmentSelect.disabled = !isUser || !filterRoleSelect.value;
             assignedUserSelect.disabled = !isUser || !filterDepartmentSelect.value;
+        }
+
+        function updateOfficerResponsibilityField() {
+            const selectedOption = assignedRoleSelect.options[assignedRoleSelect.selectedIndex];
+            const roleName = selectedOption ? selectedOption.dataset.roleName : '';
+            const isOfficerRole = typeSelect.value === 'ROLE'
+                && ['HR Officer', 'Finance Officer', 'IT Officer'].includes(roleName);
+
+            officerResponsibilityField.hidden = !isOfficerRole;
+            officerResponsibilitySelect.disabled = !isOfficerRole;
+                officerResponsibilitySelect.required = isOfficerRole;
+
+            Array.from(officerResponsibilitySelect.options).forEach(option => {
+                    if (!option.value || option.dataset.legacy === 'true') {
+                    option.hidden = false;
+                    return;
+                }
+
+                option.hidden = option.dataset.roleId !== assignedRoleSelect.value;
+            });
+
+            const selectedResponsibility = officerResponsibilitySelect.options[
+                officerResponsibilitySelect.selectedIndex
+            ];
+            if (
+                !isOfficerRole
+                || (
+                    selectedResponsibility
+                    && selectedResponsibility.dataset.legacy !== 'true'
+                    && selectedResponsibility.dataset.roleId !== assignedRoleSelect.value
+                )
+            ) {
+                officerResponsibilitySelect.value = '';
+            }
         }
 
         function updateDepartmentManagerRoleUi() {
@@ -413,6 +480,7 @@
         });
 
         assignedRoleSelect.addEventListener('change', function () {
+            updateOfficerResponsibilityField();
             updateDepartmentManagerRoleUi();
             if (!previewDepartmentField.hidden) {
                 loadRoleDepartments(this.value);

@@ -2,14 +2,10 @@
 
 @section('title', 'Officer Acting Assignments | EBPAWOS')
 @section('page-heading', 'Officer Acting Assignments')
-@section('page-description', 'Manage formal Acting HR, Finance, and IT Officer authority.')
+@section('page-description', 'Manage legacy Finance and IT Acting assignments and review historical records.')
 
 @section('content')
 <div class="space-y-5">
-    @if(session('success'))
-    <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{{ session('success') }}</div>
-    @endif
-
     <div class="flex flex-wrap items-center justify-between gap-3">
         <form method="GET" action="{{ route('officer-acting-assignments.index') }}" class="flex items-end gap-2">
             <div>
@@ -29,7 +25,7 @@
         <a href="{{ route('officer-acting-assignments.create') }}" class="rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white">+ Create Acting Assignment</a>
         @endif
         @if(auth()->user()->hasPermission('officer-acting-assignments.manage'))
-        <a href="{{ route('officer-acting-assignments.responsibilities') }}" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-[#142D4E]">Manage Primary / Backup Officers</a>
+        <a href="{{ route('officer-acting-assignments.responsibilities') }}" class="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-[#142D4E]">Manage Finance / IT Officers</a>
         @endif
     </div>
 
@@ -59,10 +55,13 @@
                         {{ optional($assignment->effective_end_at)->format('Y-m-d H:i') }}
                     </td>
                     <td class="px-5 py-4">
+                        <x-table.actions :label="'Actions for '.$assignment->actingOfficer?->name">
                         @if(auth()->user()->hasPermission('officer-acting-assignments.history'))
                         <a href="{{ route('officer-acting-assignments.history', $assignment) }}" class="text-xs font-semibold text-[#285CA3]">View History</a>
                         @endif
-                        @if(in_array($assignment->derivedStatus(), ['Active', 'Scheduled'], true) && auth()->user()->hasPermission('officer-acting-assignments.revoke'))
+                        @if($assignment->officerRole?->role_name !== 'HR Officer'
+                            && in_array($assignment->derivedStatus(), ['Active', 'Scheduled'], true)
+                            && auth()->user()->hasPermission('officer-acting-assignments.revoke'))
                         <details class="mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3">
                             <summary class="cursor-pointer text-xs font-semibold text-red-700">Revoke Assignment</summary>
                             <form method="POST" action="{{ route('officer-acting-assignments.revoke', $assignment) }}" class="mt-3 space-y-2">
@@ -71,7 +70,10 @@
                                 <button class="rounded bg-red-700 px-3 py-1.5 text-xs font-semibold text-white">Revoke</button>
                             </form>
                         </details>
+                        @elseif($assignment->officerRole?->role_name === 'HR Officer')
+                        <p class="mt-2 text-xs text-slate-500">Historical HR assignment · read only</p>
                         @endif
+                        </x-table.actions>
                     </td>
                 </tr>
                 @empty

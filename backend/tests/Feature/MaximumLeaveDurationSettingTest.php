@@ -37,7 +37,8 @@ class MaximumLeaveDurationSettingTest extends TestCase
         $this->actingAs($user)
             ->get(route('system-settings.edit'))
             ->assertOk()
-            ->assertSee('Maximum Leave Duration');
+            ->assertSee('Maximum Leave Duration')
+            ->assertSee('Annual Leave Allowance');
 
         $this->assertSame(
             '20',
@@ -70,6 +71,53 @@ class MaximumLeaveDurationSettingTest extends TestCase
             (int) DB::table('system_settings')
                 ->where('setting_key', 'leave.maximum_duration_days')
                 ->value('updated_by')
+        );
+    }
+
+    public function test_selected_system_administrator_can_update_shared_annual_leave_policy(): void
+    {
+        $user = $this->createUser('System Administrator');
+        $this->grantPermission('System Administrator', 'system-settings.update');
+
+        $this->actingAs($user)
+            ->put(route('system-settings.update'), [
+                'maximum_leave_duration_days' => 20,
+                'annual_leave_entitlement_days' => 24,
+                'annual_leave_waiting_period_months' => 6,
+            ])
+            ->assertRedirect(route('system-settings.edit'));
+
+        $policy = DB::table('annual_leave_policies')->first();
+        $this->assertNotNull($policy);
+        $this->assertSame(24, (int) $policy->entitlement_days);
+        $this->assertSame(6, (int) $policy->waiting_period_months);
+        $this->assertSame($user->id, (int) $policy->created_by);
+    }
+
+    public function test_annual_policy_update_requires_both_policy_values(): void
+    {
+        $user = $this->createUser('System Administrator');
+        $this->grantPermission('System Administrator', 'system-settings.update');
+        DB::table('system_settings')->insert([
+            'setting_key' => 'leave.maximum_duration_days',
+            'value' => '20',
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('system-settings.edit'))
+            ->put(route('system-settings.update'), [
+                'maximum_leave_duration_days' => 20,
+                'annual_leave_entitlement_days' => 24,
+            ])
+            ->assertRedirect(route('system-settings.edit'))
+            ->assertSessionHasErrors('annual_leave_waiting_period_months');
+
+        $this->assertSame(0, DB::table('annual_leave_policies')->count());
+        $this->assertSame(
+            '20',
+            DB::table('system_settings')
+                ->where('setting_key', 'leave.maximum_duration_days')
+                ->value('value')
         );
     }
 
@@ -197,6 +245,18 @@ class MaximumLeaveDurationSettingTest extends TestCase
             $table->string('setting_key', 100)->unique();
             $table->text('value');
             $table->unsignedBigInteger('updated_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('annual_leave_policies', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->unsignedSmallInteger('effective_year')->unique();
+            $table->date('effective_date');
+            $table->unsignedSmallInteger('entitlement_days');
+            $table->unsignedSmallInteger('waiting_period_months')->default(12);
+            $table->boolean('is_active')->default(true);
+            $table->text('reason')->nullable();
+            $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
         });
 

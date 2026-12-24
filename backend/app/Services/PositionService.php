@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Position;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +29,20 @@ class PositionService implements PositionServiceInterface
             $search,
             $departmentId,
             $isActive
+        );
+    }
+
+    public function paginatePositions(
+        string $search = '',
+        ?int $departmentId = null,
+        ?bool $isActive = null,
+        int $perPage = 10
+    ): LengthAwarePaginator {
+        return $this->positionRepository->paginateSearch(
+            $search,
+            $departmentId,
+            $isActive,
+            $perPage
         );
     }
 

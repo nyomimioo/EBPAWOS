@@ -6,8 +6,9 @@ use App\Contracts\WorkflowStepRepositoryInterface;
 use App\Contracts\WorkflowStepServiceInterface;
 use App\Models\ApprovalRoute;
 use App\Models\AuditLog;
-use App\Models\User;
+use App\Models\OfficerResponsibilityDefinition;
 use App\Models\Role;
+use App\Models\User;
 use App\Models\WorkflowStep;
 use App\Models\WorkflowVersion;
 use App\Support\Workflow\WorkflowApprovalAuthority;
@@ -36,6 +37,8 @@ class WorkflowStepService implements WorkflowStepServiceInterface
         return DB::transaction(function () use ($version, $data, $actor, $ip) {
             $version = $this->lockDraftVersion($version);
             $this->ensureApproverRoleAllowed($data);
+            $this->ensureOfficerResponsibility($version, $data);
+            $data = $this->normalizeLegacyOfficerResponsibility($data);
             $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
 
             $stepData = [
@@ -130,6 +133,8 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 ->findOrFail($step->id);
 
             $this->ensureApproverRoleAllowed($data, $step);
+            $this->ensureOfficerResponsibility($version, $data, $step);
+            $data = $this->normalizeLegacyOfficerResponsibility($data);
             $oldRouteId = $step->approval_route_id;
             $route = $this->resolveRoute($version, $data['approval_route_id'] ?? null);
             unset($data['approval_route_id']);
@@ -246,6 +251,66 @@ class WorkflowStepService implements WorkflowStepServiceInterface
                 $roleIdKey => 'The System Administrator role cannot be configured as a workflow approver.',
             ]);
         }
+    }
+
+    private function ensureOfficerResponsibility(
+        WorkflowVersion $version,
+        array $data,
+        ?WorkflowStep $step = null
+    ): void {
+        $assigneeType = $data['assignee_type'] ?? $step?->assignee_type;
+        $roleIdKey = $assigneeType === 'USER' ? 'eligibility_role_id' : 'assigned_role_id';
+        $existingRoleId = $roleIdKey === 'eligibility_role_id'
+            ? $step?->eligibility_role_id
+            : $step?->assigned_role_id;
+        $roleId = array_key_exists($roleIdKey, $data) ? $data[$roleIdKey] : $existingRoleId;
+        $role = $roleId !== null ? Role::query()->find($roleId) : null;
+        $responsibilityId = array_key_exists('officer_responsibility_id', $data)
+            ? $data['officer_responsibility_id']
+            : $step?->officer_responsibility_id;
+        $isOfficerRole = $assigneeType === 'ROLE'
+            && $role
+            && in_array($role->role_name, ['HR Officer', 'Finance Officer', 'IT Officer'], true);
+
+        if (! $isOfficerRole) {
+            if ($responsibilityId !== null && $responsibilityId !== '') {
+                throw ValidationException::withMessages([
+                    'officer_responsibility_id' => 'An officer responsibility is only valid for an HR, Finance, or IT role step.',
+                ]);
+            }
+
+            return;
+        }
+
+        if ($responsibilityId === null || $responsibilityId === '' || $responsibilityId === 'LEGACY') {
+            return;
+        }
+
+        $requestTypeId = $version->workflow()->value('request_type_id');
+        $valid = Schema::hasTable('officer_responsibility_definitions')
+            && OfficerResponsibilityDefinition::query()
+                ->whereKey($responsibilityId)
+                ->where('is_active', true)
+                ->where('officer_role_id', $role->id)
+                ->whereHas('requestTypes', fn ($query) => $query
+                    ->whereKey($requestTypeId)
+                    ->where('request_types.is_active', true))
+                ->exists();
+
+        if (! $valid) {
+            throw ValidationException::withMessages([
+                'officer_responsibility_id' => 'Choose an active responsibility compatible with this role and workflow Request Type.',
+            ]);
+        }
+    }
+
+    private function normalizeLegacyOfficerResponsibility(array $data): array
+    {
+        if (($data['officer_responsibility_id'] ?? null) === 'LEGACY') {
+            $data['officer_responsibility_id'] = null;
+        }
+
+        return $data;
     }
 
     private function normalizeStepOrder(WorkflowVersion $version): void

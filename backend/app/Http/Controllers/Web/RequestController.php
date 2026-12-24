@@ -2,25 +2,28 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Http\Controllers\Controller;
 use App\Filters\FilterInput;
 use App\Filters\RequestFilter;
 use App\Filters\RequestTypeCatalogFilter;
+use App\Http\Controllers\Controller;
 use App\Http\Requests\ResubmitReturnedRequest;
 use App\Http\Requests\StoreRequestSubmissionRequest;
-use App\Models\Request as EmployeeRequest;
-use App\Models\RequestType;
 use App\Models\Department;
 use App\Models\LookupValue;
+use App\Models\Request as EmployeeRequest;
+use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AnnualLeaveBalanceService;
 use App\Services\DataAccessScopeService;
-use App\Services\RequestSubmissionService;
 use App\Services\RequestFormSchemaSubmissionValidator;
 use App\Services\RequestResubmissionSchemaResolver;
+use App\Services\RequestSubmissionService;
 use App\Services\SelectedRoleContext;
 use App\Services\WorkflowExecutionService;
 use App\Services\WorkflowReleaseResolver;
+use App\Support\RequestForms\RequestFormDynamicOptionSource;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,7 +40,8 @@ class RequestController extends Controller
         private readonly DataAccessScopeService $dataAccessScope,
         private readonly SelectedRoleContext $selectedRoleContext,
         private readonly RequestFilter $requestFilter,
-        private readonly RequestTypeCatalogFilter $requestTypeCatalogFilter
+        private readonly RequestTypeCatalogFilter $requestTypeCatalogFilter,
+        private readonly AnnualLeaveBalanceService $annualLeaveBalanceService
     ) {}
 
     public function index(Request $request): View
@@ -150,6 +154,20 @@ class RequestController extends Controller
     public function create(Request $request): View
     {
         $this->authorize('requests.submit');
+        $role = $this->selectedRoleContext->currentRole($request->user(), $request);
+        abort_unless($role instanceof Role, 403);
+        if (in_array($role->role_name, ['Department Manager', 'HR Officer'], true)) {
+            $leaveRequestType = RequestType::query()
+                ->where('is_active', true)
+                ->where('type_name', 'Leave Request')
+                ->first();
+            abort_unless(
+                $leaveRequestType
+                && $this->workflowReleaseResolver
+                    ->isReadyForNewSubmissions($leaveRequestType),
+                403
+            );
+        }
 
         $filters = array_merge([
             'search' => '',
@@ -158,12 +176,17 @@ class RequestController extends Controller
         ], FilterInput::validateQuery($request, $this->requestTypeCatalogFilter));
         $filters['search'] = trim($filters['search']);
 
-        $availableRequestTypeIds = RequestType::query()
+        $availableRequestTypes = RequestType::query()
             ->where('is_active', true)
+            ->when(
+                in_array($role->role_name, ['Department Manager', 'HR Officer'], true),
+                fn ($query) => $query->where('type_name', 'Leave Request')
+            )
             ->get()
             ->filter(fn (RequestType $requestType): bool => $this->workflowReleaseResolver
                 ->isReadyForNewSubmissions($requestType))
-            ->modelKeys();
+            ->values();
+        $availableRequestTypeIds = $availableRequestTypes->modelKeys();
         $requestTypes = $this->requestTypeCatalogFilter->sort(
             $this->requestTypeCatalogFilter->filter(
                 RequestType::query()->whereIn('id', $availableRequestTypeIds),
@@ -192,12 +215,24 @@ class RequestController extends Controller
         $selectedType = $selectedRequestTypeId !== false
             ? $requestTypes->firstWhere('id', (int) $selectedRequestTypeId)
             : null;
+        $annualLeaveBalance = $selectedType?->type_name === 'Leave Request'
+            ? $this->annualLeaveBalanceService->balanceFor($request->user())
+            : null;
         $unavailableSelection = $request->filled('request_type_id') && ! $selectedType;
         $schemaVersion = $selectedType
             ? $this->workflowReleaseResolver->publishedFormSchemaVersionFor($selectedType)
             : null;
         $fields = $schemaVersion && $this->formSchemaSubmissionValidator->isUsable($schemaVersion)
             ? $this->formSchemaSubmissionValidator->inputFields($schemaVersion)
+            : collect();
+        $dynamicDepartments = $fields->contains(
+            fn ($field): bool => RequestFormDynamicOptionSource::isDepartmentField($field)
+        )
+            ? RequestFormDynamicOptionSource::departmentsExcluding(
+                $request->user()->department_id === null
+                    ? null
+                    : (int) $request->user()->department_id
+            )
             : collect();
         $schemaUnavailable = $selectedType !== null && (
             $fields->isEmpty()
@@ -212,8 +247,43 @@ class RequestController extends Controller
             'unavailableSelection',
             'schemaVersion',
             'schemaUnavailable',
-            'fields'
+            'fields',
+            'dynamicDepartments',
+            'annualLeaveBalance'
         ));
+    }
+
+    public function departmentPositions(Request $request, int $department): JsonResponse
+    {
+        $role = $this->selectedRoleContext->currentRole($request->user(), $request);
+        abort_unless(
+            in_array($role?->role_name, [
+                'Employee/Requester',
+                'Department Manager',
+                'HR Officer',
+                'Finance Officer',
+                'IT Officer',
+            ], true)
+                && $request->user()?->can('requests.submit'),
+            403
+        );
+
+        abort_unless(
+            Department::query()
+                ->whereKey($department)
+                ->where('is_active', true)
+                ->exists(),
+            404
+        );
+
+        return response()->json(
+            RequestFormDynamicOptionSource::positionsForDepartment($department)
+                ->map(fn ($position) => [
+                    'value' => (string) $position->id,
+                    'label' => $position->position_name,
+                ])
+                ->values()
+        );
     }
 
     public function store(StoreRequestSubmissionRequest $request): RedirectResponse
@@ -221,6 +291,8 @@ class RequestController extends Controller
         $submittedRequest = $this->requestSubmissionService->submit(
             $request->validated(),
             $request->user(),
+            $this->selectedRoleContext->currentRole($request->user(), $request)
+                ?? abort(403),
             (string) $request->ip(),
             $request->publishedSchemaVersionId()
         );
@@ -261,6 +333,7 @@ class RequestController extends Controller
         );
 
         $employeeRequest->load([
+            'user:id,department_id',
             'requestType',
             'status',
             'workflowInstance.workflowVersion.workflow',
@@ -273,10 +346,15 @@ class RequestController extends Controller
             'workflowInstance.approvalActions.selectedRole',
         ]);
         $resubmissionForm = $this->resubmissionSchemaResolver->resolve($employeeRequest);
+        $annualLeaveBalance = (int) $employeeRequest->user_id === (int) $request->user()->id
+            && $employeeRequest->requestType?->type_name === 'Leave Request'
+            ? $this->annualLeaveBalanceService->balanceFor($request->user())
+            : null;
 
         return view('requests.show', [
             'requestItem' => $employeeRequest,
             'resubmissionForm' => $resubmissionForm,
+            'annualLeaveBalance' => $annualLeaveBalance,
         ]);
     }
 }

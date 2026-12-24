@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $title }} | EBPAWOS</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/ebpawos-logo.png') }}">
     <style>
         :root {
             color-scheme: light;
@@ -41,8 +42,15 @@
             letter-spacing: .04em;
         }
 
+        .brand-lockup {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 28px;
+        }
+
         .product {
-            margin: 5px 0 28px;
+            margin: 5px 0 0;
             color: #64748b;
             font-size: 13px;
         }
@@ -108,8 +116,13 @@
 </head>
 <body>
     <main class="card">
-        <p class="brand">EBPAWOS</p>
-        <p class="product">Enterprise Workflow System</p>
+        <div class="brand-lockup">
+            <x-brand-logo :size="48" />
+            <div>
+                <p class="brand">EBPAWOS</p>
+                <p class="product">Enterprise Workflow System</p>
+            </div>
+        </div>
 
         <section class="message" role="alert" aria-live="assertive">
             <h1>{{ $title }}</h1>

@@ -11,6 +11,10 @@ class WorkflowConditionFieldRegistry
      */
     private const FIELDS = [
         'Leave Request' => [
+            'requester_role' => [
+                'label' => 'Requester Role',
+                'type' => 'string',
+            ],
             'leave_type' => [
                 'label' => 'Leave Type',
                 'type' => 'string',

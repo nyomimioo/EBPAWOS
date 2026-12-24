@@ -71,6 +71,17 @@
         @if($selectedType->description)
         <p class="mt-4 text-sm text-slate-600">{{ $selectedType->description }}</p>
         @endif
+        @if($annualLeaveBalance)
+        <div class="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950" role="status">
+            <p class="font-semibold">Annual Leave balance: {{ $annualLeaveBalance['remaining_days'] }} of {{ $annualLeaveBalance['entitlement_days'] }} day(s) remaining</p>
+            <p class="mt-1 text-blue-900">
+                Only your approved Annual Leave reduces this balance. Other Leave types do not use it.
+                @if($annualLeaveBalance['eligible_again_at'] && $annualLeaveBalance['remaining_days'] === 0)
+                You may request more Annual Leave on {{ $annualLeaveBalance['eligible_again_at']->format('d M Y') }}.
+                @endif
+            </p>
+        </div>
+        @endif
         <a href="{{ route('requests.create', array_filter(['search' => $filters['search']])) }}"
             class="mt-3 inline-flex text-sm font-semibold text-[#285CA3] hover:underline">
             Choose a different Request Type
@@ -114,6 +125,8 @@
                 @foreach($fields as $key => $field)
                 @php
                     $config = $field->validation_config ?? [];
+                    $isDepartmentSource = ($config['data_source'] ?? null) === 'departments';
+                    $isDepartmentPositionSource = ($config['data_source'] ?? null) === 'department_positions';
                     $inputType = match ($field->field_type) {
                         'integer', 'decimal' => 'number',
                         'date', 'time' => $field->field_type,
@@ -139,15 +152,48 @@
                     @elseif($field->field_type === 'select')
                     <select id="{{ $inputId }}" name="request_data[{{ $key }}]"
                         @if($field->is_required) required @endif
+                        @if($isDepartmentPositionSource)
+                        disabled
+                        data-dependent-position-select
+                        data-parent-id="request_data_{{ $config['parent_field'] }}"
+                        data-status-id="{{ $inputId }}_status"
+                        data-retry-id="{{ $inputId }}_retry"
+                        data-url-template="{{ route('requests.department-positions', ['department' => 'DEPARTMENT_ID']) }}"
+                        data-selected-value="{{ $displayValue }}"
+                        @endif
                         aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
                         class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-100">
+                        @if($isDepartmentPositionSource)
+                        <option value="">Select a department first</option>
+                        @else
                         <option value="">Choose an option</option>
+                        @endif
+                        @if($isDepartmentSource)
+                        @foreach($dynamicDepartments as $department)
+                        <option value="{{ $department->id }}" @selected($displayValue === (string) $department->id)>
+                            {{ $department->department_name }}
+                        </option>
+                        @endforeach
+                        @elseif(!$isDepartmentPositionSource)
                         @foreach($field->options->where('is_active', true) as $option)
                         <option value="{{ $option->option_value }}" @selected($displayValue === (string) $option->option_value)>
                             {{ $option->label }}
                         </option>
                         @endforeach
+                        @endif
                     </select>
+                    @if($isDepartmentSource && $dynamicDepartments->isEmpty())
+                    <p class="mt-1 text-sm text-slate-500">No other active departments are available.</p>
+                    @endif
+                    @if($isDepartmentPositionSource)
+                    <p id="{{ $inputId }}_status" class="mt-1 text-sm text-slate-500" aria-live="polite">
+                        Select a department to load available positions.
+                    </p>
+                    <button id="{{ $inputId }}_retry" type="button" hidden
+                        class="mt-1 text-sm font-semibold text-[#285CA3] underline hover:text-[#142D4E]">
+                        Retry loading positions
+                    </button>
+                    @endif
                     @elseif($field->field_type === 'radio')
                     <div role="group" aria-labelledby="{{ $inputId }}_label" class="space-y-2">
                         @foreach($field->options->where('is_active', true) as $option)
@@ -206,4 +252,5 @@
         @endif
     </section>
 </div>
+@include('requests._dependent-position-dropdown-script')
 @endsection

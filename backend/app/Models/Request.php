@@ -12,6 +12,7 @@ class Request extends Model
     protected $fillable = [
         'reference_number',
         'user_id',
+        'submitted_role_id',
         'request_type_id',
         'department_id',
         'title',
@@ -32,6 +33,11 @@ class Request extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function submittedRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'submitted_role_id');
     }
 
     public function requestType(): BelongsTo

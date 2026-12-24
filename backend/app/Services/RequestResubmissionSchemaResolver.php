@@ -3,7 +3,8 @@
 namespace App\Services;
 
 use App\Models\Request as EmployeeRequest;
-use App\Models\RequestFormSchemaVersion;
+use App\Models\User;
+use App\Support\RequestForms\RequestFormDynamicOptionSource;
 use App\Support\Workflow\WorkflowConditionFieldRegistry;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Support\Facades\Validator;
@@ -38,20 +39,33 @@ class RequestResubmissionSchemaResolver
                 'message' => null,
                 'version' => $version,
                 'legacy_fields' => [],
-                'fields' => $fields->map(fn ($field) => [
-                    'label' => $field->label,
-                    'field_type' => $field->field_type,
-                    'is_required' => (bool) $field->is_required,
-                    'validation_config' => $field->validation_config ?? [],
-                    'options' => $field->options
-                        ->where('is_active', true)
-                        ->map(fn ($option) => [
-                            'value' => $option->option_value,
-                            'label' => $option->label,
-                        ])
-                        ->values()
-                        ->all(),
-                ])->all(),
+                'fields' => $fields->map(function ($field) use ($request): array {
+                    $options = RequestFormDynamicOptionSource::isDepartmentField($field)
+                        ? RequestFormDynamicOptionSource::departmentsExcluding(
+                            $request->user?->department_id === null
+                                ? null
+                                : (int) $request->user->department_id
+                        )->map(fn ($department) => [
+                            'value' => (string) $department->id,
+                            'label' => $department->department_name,
+                        ])->all()
+                        : $field->options
+                            ->where('is_active', true)
+                            ->map(fn ($option) => [
+                                'value' => $option->option_value,
+                                'label' => $option->label,
+                            ])
+                            ->values()
+                            ->all();
+
+                    return [
+                        'label' => $field->label,
+                        'field_type' => $field->field_type,
+                        'is_required' => (bool) $field->is_required,
+                        'validation_config' => $field->validation_config ?? [],
+                        'options' => $options,
+                    ];
+                })->all(),
             ];
         }
 
@@ -93,11 +107,16 @@ class RequestResubmissionSchemaResolver
         ];
     }
 
-    public function rulesFor(array $resolution): array
-    {
+    public function rulesFor(
+        array $resolution,
+        ?User $requester = null,
+        array $requestData = []
+    ): array {
         if ($resolution['mode'] === 'pinned') {
             return $this->schemaValidator->rulesFor(
-                $resolution['version']
+                $resolution['version'],
+                $requester,
+                $requestData
             );
         }
 
@@ -145,12 +164,30 @@ class RequestResubmissionSchemaResolver
         }
     }
 
-    public function validateRequestData(array $resolution, mixed $requestData): array
-    {
+    public function addDynamicOptionErrors(
+        ValidatorContract $validator,
+        array $resolution,
+        mixed $requestData
+    ): void {
+        if ($resolution['mode'] === 'pinned') {
+            $this->schemaValidator->addDynamicOptionErrors(
+                $validator,
+                $resolution['version'],
+                $requestData
+            );
+        }
+    }
+
+    public function validateRequestData(
+        array $resolution,
+        mixed $requestData,
+        ?User $requester = null
+    ): array {
         if ($resolution['mode'] === 'pinned') {
             return $this->schemaValidator->validateRequestData(
                 $resolution['version'],
-                $requestData
+                $requestData,
+                $requester
             );
         }
 

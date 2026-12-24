@@ -32,7 +32,7 @@
         </span>
     </div>
 
-    <x-filters.form action="{{ route('audit-logs.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+    <x-filters.form action="{{ route('audit-logs.index') }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-filters.search
             :value="$filters['search']"
             placeholder="Search actor, action, description, target, or IP address..." />
@@ -59,28 +59,11 @@
         <x-filters.date-range
             :from="$filters['date_from']"
             :to="$filters['date_to']" />
-        <x-filters.select
-            name="sort_by"
-            label="Sort By"
-            all-label="Default Sort"
-            :options="[
-                ['id' => 'created_at', 'label' => 'Timestamp'],
-                ['id' => 'action', 'label' => 'Action'],
-                ['id' => 'module', 'label' => 'Module'],
-            ]"
-            :value="$filters['sort_by']" />
-        <x-filters.select
-            name="sort_direction"
-            label="Direction"
-            all-label="Default Direction"
-            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
-            :value="$filters['sort_direction']" />
-        <x-filters.page-size :value="$filters['per_page']" />
         <div class="flex items-end gap-2">
             <x-filters.apply>Apply Filters</x-filters.apply>
             <x-filters.reset
                 href="{{ route('audit-logs.index') }}"
-                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
+                :active="true">Clear</x-filters.reset>
         </div>
     </x-filters.form>
     <x-filters.active :filters="$activeFilterLabels" />
@@ -148,7 +131,7 @@
                         </td>
 
                         <td class="max-w-sm px-5 py-4 text-slate-600">
-                            <div class="whitespace-normal break-words">
+                            <div class="description-clamp" title="{{ $auditLog->description ?: '—' }}">
                                 {{ $auditLog->description ?: '—' }}
                             </div>
                         </td>

@@ -28,7 +28,7 @@ class RolePermissionController extends Controller
 
     public function edit(Role $role): View
     {
-        $this->authorize('updatePermissions', $role);
+        $this->authorize('view', $role);
 
         $permissions = $this->rolePermissionRepository
             ->getAssignablePermissions();
@@ -58,7 +58,7 @@ class RolePermissionController extends Controller
         );
 
         return redirect()
-            ->route('roles.permissions.edit', $role)
+            ->route('access-control.roles.edit', $role)
             ->with('success', $this->systemMessageText('ROLE_PERMISSIONS_UPDATED'));
     }
 }

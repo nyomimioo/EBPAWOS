@@ -27,10 +27,4 @@ interface UserServiceInterface
         Role $selectedRole
     ): User;
 
-    public function registerEmployee(
-        array $data,
-        User $actor,
-        Role $selectedRole,
-        string $ipAddress
-    ): User;
 }

@@ -35,21 +35,36 @@
                 Manage Routes
             </a>
 
+            @php($activeRoutes = $routes->where('is_active', true))
             @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
-                @forelse($routes->where('is_active', true) as $route)
-                <a href="{{ route('workflows.versions.steps.create', [
-                    'workflow' => $workflow,
-                    'version' => $version,
-                    'approval_route_id' => $route->id,
-                ]) }}"
-                    class="rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3]">
-                    + Add Step to {{ $route->route_name }}
-                </a>
-                @empty
+                @if($activeRoutes->isNotEmpty())
+                <details class="group relative">
+                    <summary
+                        aria-label="Add a workflow step"
+                        class="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3] focus:outline-none focus:ring-2 focus:ring-blue-300">
+                        <span>+ Add Step</span>
+                        <svg class="h-4 w-4 transition group-open:rotate-180" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.09 1.032l-4.25 4.5a.75.75 0 0 1-1.09 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd" />
+                        </svg>
+                    </summary>
+                    <div class="absolute right-0 z-30 mt-2 min-w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                        @foreach($activeRoutes as $route)
+                        <a href="{{ route('workflows.versions.steps.create', [
+                            'workflow' => $workflow,
+                            'version' => $version,
+                            'approval_route_id' => $route->id,
+                        ]) }}"
+                            class="block px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-blue-50 hover:text-[#285CA3]">
+                            Add to {{ $route->route_name }}
+                        </a>
+                        @endforeach
+                    </div>
+                </details>
+                @else
                 <span class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800">
                     No active routes available for steps
                 </span>
-                @endforelse
+                @endif
             @endif
         </div>
     </div>
@@ -124,8 +139,8 @@
                             @endif
                         </td>
                         <td class="px-5 py-4">
-                            <div class="flex items-center justify-end gap-2">
-                                @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
+                            @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
+                            <x-table.actions :label="'Actions for '.$step->step_name">
                                 <form method="POST"
                                     action="{{ route('workflows.versions.steps.move', [$workflow, $version, $step]) }}">
                                     @csrf
@@ -154,7 +169,7 @@
                                 </a>
                                 <form method="POST"
                                     action="{{ route('workflows.versions.steps.destroy', [$workflow, $version, $step]) }}"
-                                    onsubmit="return confirm('Delete this workflow step?');">
+                                    data-confirm-message="{{ __('Delete this workflow step?') }}">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit"
@@ -162,10 +177,10 @@
                                         Delete
                                     </button>
                                 </form>
-                                @else
-                                <span class="text-xs text-slate-400">Read only</span>
-                                @endif
-                            </div>
+                            </x-table.actions>
+                            @else
+                            <span class="text-xs text-slate-400">Read only</span>
+                            @endif
                         </td>
                     </tr>
                     @empty
@@ -173,14 +188,8 @@
                         <td colspan="6" class="px-5 py-14 text-center">
                             <h3 class="font-semibold text-slate-700">No workflow steps configured</h3>
                             <p class="mt-1 text-sm text-slate-500">
-                                Add at least one step before publishing this version.
+                                Choose an active route from the Add Step menu above to add the first step.
                             </p>
-                            @if($canEditVersion && auth()->user()->hasPermission('workflows.update'))
-                            <a href="{{ route('workflows.versions.steps.create', [$workflow, $version]) }}"
-                                class="mt-4 inline-flex rounded-lg bg-[#142D4E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#285CA3]">
-                                Add First Step
-                            </a>
-                            @endif
                         </td>
                     </tr>
                     @endforelse

@@ -19,6 +19,7 @@ class WorkflowStep extends Model
         'assigned_user_id',
         'eligibility_role_id',
         'eligibility_department_id',
+        'officer_responsibility_id',
     ];
 
     protected function casts(): array
@@ -57,6 +58,14 @@ class WorkflowStep extends Model
     public function eligibilityDepartment(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'eligibility_department_id');
+    }
+
+    public function officerResponsibility(): BelongsTo
+    {
+        return $this->belongsTo(
+            OfficerResponsibilityDefinition::class,
+            'officer_responsibility_id'
+        );
     }
 
     public function currentInWorkflowInstances(): HasMany

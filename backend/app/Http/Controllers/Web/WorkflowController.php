@@ -160,6 +160,19 @@ class WorkflowController extends Controller
             ->with('success', $this->systemMessageText('WORKFLOW_UPDATED'));
     }
 
+    public function destroy(Request $request, Workflow $workflow): RedirectResponse
+    {
+        $this->workflowService->deleteUnusedDraftWorkflow(
+            $workflow,
+            $request->user(),
+            $request->ip()
+        );
+
+        return redirect()
+            ->route('workflows.index')
+            ->with('success', __('Unused draft workflow deleted successfully.'));
+    }
+
     public function activate(
         ActivateWorkflowRequest $request,
         Workflow $workflow
@@ -197,5 +210,16 @@ class WorkflowController extends Controller
         );
 
         return back()->with('success', $this->systemMessageText('WORKFLOW_REACTIVATED'));
+    }
+
+    public function archive(Request $request, Workflow $workflow): RedirectResponse
+    {
+        $this->workflowService->archiveWorkflow(
+            $workflow,
+            $request->user(),
+            $request->ip()
+        );
+
+        return back()->with('success', __('Workflow archived successfully.'));
     }
 }

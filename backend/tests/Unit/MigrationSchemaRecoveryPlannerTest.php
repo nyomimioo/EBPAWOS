@@ -119,14 +119,14 @@ class MigrationSchemaRecoveryPlannerTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('incompatible');
         $planner->foreignKeyDisposition([[
-                'name' => 'requests_rfs_version_fk',
-                'columns' => ['request_form_schema_version_id'],
-                'foreign_table' => 'request_form_schema_versions',
-                'foreign_columns' => ['id'],
-                'on_delete' => 'CASCADE',
-                'on_update' => 'NO ACTION',
-                'foreign_schema' => 'isolated_copy',
-            ]], 'requests_rfs_version_fk', ['request_form_schema_version_id'], 'request_form_schema_versions', ['id'], 'RESTRICT', 'isolated_copy');
+            'name' => 'requests_rfs_version_fk',
+            'columns' => ['request_form_schema_version_id'],
+            'foreign_table' => 'request_form_schema_versions',
+            'foreign_columns' => ['id'],
+            'on_delete' => 'CASCADE',
+            'on_update' => 'NO ACTION',
+            'foreign_schema' => 'isolated_copy',
+        ]], 'requests_rfs_version_fk', ['request_form_schema_version_id'], 'request_form_schema_versions', ['id'], 'RESTRICT', 'isolated_copy');
     }
 
     public function test_it_plans_missing_090_objects_without_replacing_existing_data(): void
@@ -169,5 +169,106 @@ class MigrationSchemaRecoveryPlannerTest extends TestCase
                 'isolated_copy'
             )
         );
+    }
+
+    public function test_sqlite_normalizes_only_boolean_integer_affinity_types(): void
+    {
+        $planner = new MigrationSchemaRecoveryPlanner;
+        $expected = [
+            'mysql' => 'tinyint(1)',
+            'sqlite' => 'integer',
+            'nullable' => false,
+            'default' => '0',
+        ];
+
+        self::assertSame(
+            'present',
+            $planner->columnDisposition(
+                'request_form_fields',
+                'is_required',
+                [
+                    'type' => 'tinyint(1)',
+                    'nullable' => false,
+                    'default' => 0,
+                ],
+                $expected,
+                'sqlite'
+            )
+        );
+
+        foreach ([
+            [
+                'type' => 'tinyint(2)',
+                'nullable' => false,
+                'default' => 0,
+            ],
+            [
+                'type' => 'tinyint(1)',
+                'nullable' => true,
+                'default' => 0,
+            ],
+            [
+                'type' => 'tinyint(1)',
+                'nullable' => false,
+                'default' => 1,
+            ],
+        ] as $actual) {
+            try {
+                $planner->columnDisposition(
+                    'request_form_fields',
+                    'is_required',
+                    $actual,
+                    $expected,
+                    'sqlite'
+                );
+                self::fail('SQLite normalization must not relax unrelated column types or properties.');
+            } catch (RuntimeException) {
+                // Expected: the tested definition is not safely equivalent.
+            }
+        }
+
+        try {
+            $planner->columnDisposition(
+                'request_form_schema_versions',
+                'id',
+                [
+                    'type' => 'tinyint(1)',
+                    'nullable' => false,
+                    'default' => null,
+                ],
+                [
+                    'mysql' => 'int unsigned',
+                    'sqlite' => 'integer',
+                    'nullable' => false,
+                    'default' => null,
+                ],
+                'sqlite'
+            );
+            self::fail('Integer affinity normalization must be limited to boolean columns.');
+        } catch (RuntimeException) {
+            // Expected: this is an integer key, not a boolean field.
+        }
+
+        try {
+            $planner->columnDisposition(
+                'request_form_fields',
+                'is_required',
+                [
+                    'type' => 'tinyint(1)',
+                    'nullable' => false,
+                    'default' => 0,
+                ],
+                [
+                    'mysql' => 'integer',
+                    'sqlite' => 'integer',
+                    'nullable' => false,
+                    'default' => '0',
+                ],
+                'mysql'
+            );
+            self::fail('MySQL type validation must remain exact.');
+        } catch (RuntimeException) {
+            // Expected: SQLite normalization does not apply to MySQL.
+        }
     }
 }

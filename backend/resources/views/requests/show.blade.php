@@ -11,12 +11,6 @@
         <ul class="list-inside list-disc">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
     </div>
     @endif
-    @if(session('success'))
-    <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-        {{ session('success') }}
-    </div>
-    @endif
-
     <div class="flex items-center justify-between gap-3">
         <div>
             <h1 class="text-xl font-bold text-[#142D4E]">{{ $requestItem->title }}</h1>
@@ -29,6 +23,14 @@
     </div>
 
     <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        @if($annualLeaveBalance)
+        <div class="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950" role="status">
+            <p class="font-semibold">Your Annual Leave balance: {{ $annualLeaveBalance['remaining_days'] }} of {{ $annualLeaveBalance['entitlement_days'] }} day(s) remaining</p>
+            @if($annualLeaveBalance['eligible_again_at'] && $annualLeaveBalance['remaining_days'] === 0)
+            <p class="mt-1 text-blue-900">You may request more Annual Leave on {{ $annualLeaveBalance['eligible_again_at']->format('d M Y') }}.</p>
+            @endif
+        </div>
+        @endif
         <dl class="grid gap-4 sm:grid-cols-2">
             <div>
                 <dt class="text-xs font-semibold uppercase tracking-wide text-slate-500">Request Type</dt>
@@ -77,6 +79,28 @@
         @endif
     </section>
 
+    @if(auth()->user()?->hasSelectedRole('System Administrator') && auth()->user()?->can('workflows.update'))
+    <section class="rounded-xl border border-amber-300 bg-amber-50 p-5 shadow-sm">
+        <h2 class="text-base font-bold text-amber-950">Audited approval recovery</h2>
+        <p class="mt-1 text-sm text-amber-900">
+            For an eligible submitted Leave Request only. This preserves its pinned workflow and existing Final task.
+        </p>
+        <form method="POST" action="{{ route('requests.recover-leave-approval-sequence', $requestItem) }}" class="mt-4 space-y-3">
+            @csrf
+            <div>
+                <label for="recovery_reason" class="mb-1 block text-sm font-semibold text-slate-700">Recovery reason</label>
+                <textarea id="recovery_reason" name="reason" rows="3" maxlength="2000" required
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{{ old('reason') }}</textarea>
+                @error('reason')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+            </div>
+            <button type="submit"
+                class="inline-flex min-h-11 items-center rounded-lg border border-amber-700 bg-amber-700 px-5 text-sm font-semibold text-white hover:bg-amber-800">
+                Recover approval sequence
+            </button>
+        </form>
+    </section>
+    @endif
+
     @if($requestItem->status?->value_code === 'RETURNED')
     <section class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
         <h2 class="text-base font-bold text-amber-900">Correct and resubmit</h2>
@@ -108,6 +132,8 @@
                 @foreach($resubmissionForm['fields'] as $key => $field)
                 @php
                     $config = $field['validation_config'];
+                    $isDepartmentSource = ($config['data_source'] ?? null) === 'departments';
+                    $isDepartmentPositionSource = ($config['data_source'] ?? null) === 'department_positions';
                     $inputType = match ($field['field_type']) {
                         'date' => 'date',
                         'time' => 'time',
@@ -134,15 +160,39 @@
                     @elseif($field['field_type'] === 'select')
                     <select id="{{ $inputId }}" name="request_data[{{ $key }}]"
                         @if($field['is_required']) required @endif
+                        @if($isDepartmentPositionSource)
+                        disabled
+                        data-dependent-position-select
+                        data-parent-id="resubmit_request_data_{{ $config['parent_field'] }}"
+                        data-status-id="{{ $inputId }}_status"
+                        data-retry-id="{{ $inputId }}_retry"
+                        data-url-template="{{ route('requests.department-positions', ['department' => 'DEPARTMENT_ID']) }}"
+                        data-selected-value="{{ $displayValue }}"
+                        @endif
                         aria-invalid="{{ $errors->has($errorKey) ? 'true' : 'false' }}"
                         class="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm">
+                        @if($isDepartmentPositionSource)
+                        <option value="">Select a department first</option>
+                        @else
                         <option value="">Choose an option</option>
+                        @endif
+                        @if($isDepartmentSource || !$isDepartmentPositionSource)
                         @foreach($field['options'] as $option)
                         <option value="{{ $option['value'] }}" @selected($displayValue === (string) $option['value'])>
                             {{ $option['label'] }}
                         </option>
                         @endforeach
+                        @endif
                     </select>
+                    @if($isDepartmentPositionSource)
+                    <p id="{{ $inputId }}_status" class="mt-1 text-sm text-slate-500" aria-live="polite">
+                        Select a department to load available positions.
+                    </p>
+                    <button id="{{ $inputId }}_retry" type="button" hidden
+                        class="mt-1 text-sm font-semibold text-[#285CA3] underline hover:text-[#142D4E]">
+                        Retry loading positions
+                    </button>
+                    @endif
                     @elseif($field['field_type'] === 'radio')
                     <div role="group" aria-labelledby="{{ $inputId }}_label" class="space-y-2">
                         @foreach($field['options'] as $option)
@@ -230,4 +280,5 @@
     </section>
     @endif
 </div>
+@include('requests._dependent-position-dropdown-script')
 @endsection

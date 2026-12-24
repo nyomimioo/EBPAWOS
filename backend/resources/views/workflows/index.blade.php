@@ -35,7 +35,7 @@
         </div>
     @endif
 
-    <x-filters.form action="{{ route('workflows.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+    <x-filters.form action="{{ route('workflows.index') }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-filters.search
             :value="$filters['search'] ?? ''"
             placeholder="Search workflow name, description, or request type..." />
@@ -67,28 +67,11 @@
         <x-filters.date-range
             :from="$filters['date_from'] ?? ''"
             :to="$filters['date_to'] ?? ''" />
-        <x-filters.select
-            name="sort_by"
-            label="Sort By"
-            all-label="Default Sort"
-            :options="[
-                ['id' => 'workflow_name', 'label' => 'Workflow Name'],
-                ['id' => 'created_at', 'label' => 'Created'],
-                ['id' => 'status_id', 'label' => 'Status'],
-            ]"
-            :value="$filters['sort_by'] ?? ''" />
-        <x-filters.select
-            name="sort_direction"
-            label="Direction"
-            all-label="Default Direction"
-            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
-            :value="$filters['sort_direction'] ?? ''" />
-        <x-filters.page-size :value="$filters['per_page'] ?? 15" />
         <div class="flex items-end gap-2">
             <x-filters.apply>Apply</x-filters.apply>
             <x-filters.reset
                 href="{{ route('workflows.index') }}"
-                :active="count($activeFilterLabels) > 0">Reset</x-filters.reset>
+                :active="true">Clear</x-filters.reset>
         </div>
     </x-filters.form>
     <x-filters.active :filters="$activeFilterLabels" />
@@ -139,7 +122,8 @@
                                 <div class="text-sm font-semibold text-slate-800">
                                     {{ $workflow->workflow_name }}
                                 </div>
-                                <div class="mt-1 max-w-sm truncate text-xs text-slate-500">
+                                <div class="description-clamp mt-1 max-w-sm text-xs text-slate-500"
+                                    title="{{ $workflow->description ?: 'No description provided' }}">
                                     {{ $workflow->description ?: 'No description provided' }}
                                 </div>
                             </td>
@@ -177,7 +161,7 @@
                             </td>
 
                             <td class="px-5 py-4">
-                                <div class="flex flex-wrap items-center justify-end gap-2">
+                                <x-table.actions :label="'Actions for '.$workflow->workflow_name">
                                     @can('workflows.view')
                                         <a href="{{ route('workflows.versions.index', $workflow) }}"
                                             class="rounded-md border border-blue-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
@@ -197,7 +181,9 @@
                                             @can('workflows.deactivate')
                                                 <form method="POST"
                                                     action="{{ route('workflows.deactivate', $workflow) }}"
-                                                    onsubmit="return confirm('Are you sure you want to deactivate this workflow?')">
+                                                    data-confirm-title="{{ __('Confirm workflow action') }}"
+                                                    data-confirm-message="{{ __('Are you sure you want to deactivate the workflow :workflow?', ['workflow' => $workflow->workflow_name]) }}"
+                                                    data-confirm-continue-label="{{ __('Deactivate') }}">
                                                     @csrf
                                                     @method('PATCH')
                                                     <button type="submit"
@@ -210,7 +196,9 @@
                                             @can('workflows.activate')
                                                 <form method="POST"
                                                     action="{{ route('workflows.reactivate', $workflow) }}"
-                                                    onsubmit="return confirm('Are you sure you want to reactivate this workflow?')">
+                                                    data-confirm-title="{{ __('Confirm workflow action') }}"
+                                                    data-confirm-message="{{ __('Are you sure you want to reactivate the workflow :workflow?', ['workflow' => $workflow->workflow_name]) }}"
+                                                    data-confirm-continue-label="{{ __('Reactivate') }}">
                                                     @csrf
                                                     @method('PATCH')
                                                     <button type="submit"
@@ -223,7 +211,9 @@
                                             @can('workflows.activate')
                                                 <form method="POST"
                                                     action="{{ route('workflows.activate', $workflow) }}"
-                                                    onsubmit="return confirm('Are you sure you want to activate this workflow?')">
+                                                    data-confirm-title="{{ __('Confirm workflow action') }}"
+                                                    data-confirm-message="{{ __('Are you sure you want to activate the workflow :workflow?', ['workflow' => $workflow->workflow_name]) }}"
+                                                    data-confirm-continue-label="{{ __('Activate') }}">
                                                     @csrf
                                                     @method('PATCH')
                                                     <button type="submit"
@@ -238,7 +228,7 @@
                                             No actions available
                                         </span>
                                     @endif
-                                </div>
+                                </x-table.actions>
                             </td>
                         </tr>
                     @empty

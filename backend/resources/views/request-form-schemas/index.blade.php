@@ -59,10 +59,12 @@
                         <td class="px-5 py-4 text-sm text-slate-600">{{ $version->fields->count() }}</td>
                         <td class="px-5 py-4 text-sm text-slate-600">{{ $version->published_at?->format('Y-m-d H:i') ?? '—' }}</td>
                         <td class="px-5 py-4 text-right">
-                            <a href="{{ route('request-types.form-schemas.show', [$requestType, $version]) }}"
-                                class="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
-                                View
-                            </a>
+                            <x-table.actions :label="'Actions for schema version '.$version->version_number">
+                                <a href="{{ route('request-types.form-schemas.show', [$requestType, $version]) }}"
+                                    class="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                                    View
+                                </a>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty

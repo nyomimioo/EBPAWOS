@@ -102,10 +102,15 @@ class UserRepository extends BaseRepository implements UserRepositoryInterface
     {
         $lastSequence = $this->model->newQuery()
             ->where('employee_number', 'like', 'EMP-%')
-            ->selectRaw(
-                'MAX(CAST(SUBSTRING(employee_number, 5) AS UNSIGNED)) AS max_sequence'
-            )
-            ->value('max_sequence');
+            ->pluck('employee_number')
+            ->map(static function (string $employeeNumber): int {
+                if (! preg_match('/^EMP-(\d+)$/i', $employeeNumber, $matches)) {
+                    return 0;
+                }
+
+                return (int) $matches[1];
+            })
+            ->max();
 
         return 'EMP-' . str_pad(
             (string) ((int) $lastSequence + 1),

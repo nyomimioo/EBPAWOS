@@ -6,9 +6,6 @@
 
 @section('content')
 <div class="space-y-5">
-    @if(session('success'))
-    <div class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{{ session('success') }}</div>
-    @endif
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         <ul class="list-inside list-disc">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
@@ -62,18 +59,18 @@
                     <td class="px-5 py-4">{{ $route->target_rules_count }}</td>
                     <td class="px-5 py-4">@if($route->is_default)<span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#285CA3]">Default</span>@else—@endif</td>
                     <td class="px-5 py-4">
-                        <div class="flex justify-end gap-2">
-                            @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
-                                @unless($route->is_default)
-                                <form method="POST" action="{{ route('workflows.versions.routes.default', [$workflow, $version, $route]) }}">@csrf @method('PATCH')<button class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3]">Set default</button></form>
-                                @endunless
-                                @if(!$route->is_default && !$route->steps_count && !$route->target_rules_count)
-                                <form method="POST" action="{{ route('workflows.versions.routes.destroy', [$workflow, $version, $route]) }}" onsubmit="return confirm('Delete this unused route?')">@csrf @method('DELETE')<button class="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Delete</button></form>
-                                @endif
-                            @else
-                                <span class="text-xs text-slate-400">Read only</span>
+                        @if($version->status?->value_code === 'DRAFT' && auth()->user()->hasPermission('workflows.update'))
+                        <x-table.actions :label="'Actions for '.$route->route_name">
+                            @unless($route->is_default)
+                            <form method="POST" action="{{ route('workflows.versions.routes.default', [$workflow, $version, $route]) }}">@csrf @method('PATCH')<button class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3]">Set default</button></form>
+                            @endunless
+                            @if(!$route->is_default && !$route->steps_count && !$route->target_rules_count)
+                            <form method="POST" action="{{ route('workflows.versions.routes.destroy', [$workflow, $version, $route]) }}" data-confirm-message="{{ __('Delete this unused route?') }}">@csrf @method('DELETE')<button class="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Delete</button></form>
                             @endif
-                        </div>
+                        </x-table.actions>
+                        @else
+                        <span class="text-xs text-slate-400">Read only</span>
+                        @endif
                     </td>
                 </tr>
                 @empty

@@ -119,6 +119,7 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
                     'officer_role_id' => 'Choose an HR, Finance, or IT Officer responsibility.',
                 ]);
             }
+            $this->assertNotLegacyHrMutation($role);
 
             $primaryId = (int) $data['primary_officer_id'];
             $this->assertEligibleOfficer($primaryId, $departmentId, $role, 'primary_officer_id');
@@ -235,6 +236,7 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
                     'officer_role_id' => 'Choose an HR, Finance, or IT Officer responsibility.',
                 ]);
             }
+            $this->assertNotLegacyHrMutation($officerRole);
 
             $responsibility = OfficerResponsibility::query()
                 ->where('department_id', $department->id)
@@ -331,6 +333,11 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
         User $actor,
         string $ipAddress
     ): OfficerActingAssignment {
+        $officerRole = $assignment->officerRole;
+        if ($officerRole?->role_name === 'HR Officer') {
+            abort(403, 'HR Officer assignments are managed through Dynamic Work Allocations.');
+        }
+
         $this->ensureDepartmentManagerAuthority(
             $actor,
             (int) $assignment->department_id,
@@ -554,6 +561,15 @@ class OfficerActingAssignmentService implements OfficerActingAssignmentServiceIn
     private function isOfficerRole(string $roleName): bool
     {
         return in_array($roleName, ['HR Officer', 'Finance Officer', 'IT Officer'], true);
+    }
+
+    private function assertNotLegacyHrMutation(Role $role): void
+    {
+        if ($role->role_name === 'HR Officer') {
+            throw ValidationException::withMessages([
+                'officer_role_id' => 'HR Officer assignments are managed through Dynamic Work Allocations.',
+            ]);
+        }
     }
 
     private function hasActiveAccount(User $user): bool

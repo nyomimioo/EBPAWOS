@@ -8,6 +8,8 @@ use App\Models\AuditLog;
 use App\Models\ApprovalRoute;
 use App\Models\Department;
 use App\Models\LookupValue;
+use App\Models\OfficerResponsibilityDefinition;
+use App\Models\OfficerWorkAllocation;
 use App\Models\RequestFormField;
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
@@ -1095,6 +1097,248 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
                 }
             }
         }
+
+        if (
+            $requestType->type_name === 'Leave Request'
+            && $rules->flatMap(fn (WorkflowRule $rule) => $rule->conditions)
+                ->contains(fn (WorkflowRuleCondition $condition): bool =>
+                    $condition->field_key === 'requester_role')
+        ) {
+            $this->validateLeaveRequesterRoleRoutes($version, $rules);
+        }
+    }
+
+    private function validateLeaveRequesterRoleRoutes(
+        WorkflowVersion $version,
+        Collection $rules
+    ): void {
+        $activeRules = $rules->where('is_active', true)->values();
+        if ($activeRules->count() !== 6) {
+            throw ValidationException::withMessages([
+                'version' => 'Role-based Leave routing requires exactly six active, disjoint approval rules.',
+            ]);
+        }
+
+        $rulesByRole = [];
+        foreach ($activeRules as $rule) {
+            $groups = $rule->conditionGroups;
+            if ($groups->count() !== 1 || (int) $groups->first()->group_order !== 1) {
+                throw ValidationException::withMessages([
+                    'version' => 'Each Leave routing rule must use one condition group so role and duration conditions cannot overlap through OR groups.',
+                ]);
+            }
+
+            $conditions = $groups->first()->conditions;
+            $roleConditions = $conditions->where('field_key', 'requester_role')->values();
+            if (
+                $roleConditions->count() !== 1
+                || $roleConditions->first()->request_form_field_id !== null
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => "Active Leave rule [{$rule->rule_name}] must have exactly one Requester Role condition.",
+                ]);
+            }
+
+            $roleName = (string) $roleConditions->first()->condition_value;
+            if (
+                ! in_array($roleName, [
+                    'Employee/Requester',
+                    'Department Manager',
+                    'HR Officer',
+                    'Finance Officer',
+                    'IT Officer',
+                ], true)
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => 'Leave routing must have one mutually exclusive rule for each supported requester role.',
+                ]);
+            }
+
+            $expectedConditions = $roleName === 'Employee/Requester' ? 2 : 1;
+            if ($conditions->count() !== $expectedConditions) {
+                throw ValidationException::withMessages([
+                    'version' => "Active Leave rule [{$rule->rule_name}] contains unexpected conditions that could overlap another route.",
+                ]);
+            }
+
+            $durationCondition = null;
+            if ($roleName === 'Employee/Requester') {
+                $durationConditions = $conditions
+                    ->where('field_key', 'duration_days')
+                    ->values();
+                if ($durationConditions->count() !== 1) {
+                    throw ValidationException::withMessages([
+                        'version' => 'Employee Leave routes must be separated by exactly one computed calendar-day duration condition.',
+                    ]);
+                }
+                $durationCondition = $durationConditions->first();
+                $durationField = $durationCondition->requestFormField;
+                $validShortDuration = $durationCondition->operator === 'BETWEEN'
+                    && (string) $durationCondition->condition_value === '1'
+                    && (string) $durationCondition->condition_value_to === '3';
+                $validLongDuration = $durationCondition->operator === 'GREATER_THAN'
+                    && (string) $durationCondition->condition_value === '3'
+                    && ($durationCondition->condition_value_to === null
+                        || $durationCondition->condition_value_to === '');
+                if (
+                    ! $durationField
+                    || $durationField->source !== 'COMPUTED'
+                    || $durationField->calculator_key !== 'date_duration_days'
+                    || (! $validShortDuration && ! $validLongDuration)
+                ) {
+                    throw ValidationException::withMessages([
+                        'version' => 'Employee Leave duration routes must be inclusive 1–3 days and greater than 3 days.',
+                    ]);
+                }
+            }
+
+            $ruleKey = $roleName === 'Employee/Requester'
+                ? 'Employee/Requester/'.$durationCondition->operator
+                : $roleName;
+            if (isset($rulesByRole[$ruleKey])) {
+                throw ValidationException::withMessages([
+                    'version' => 'Leave routing must have exactly one mutually exclusive rule for each requester role and employee duration band.',
+                ]);
+            }
+
+            $route = $rule->targetApprovalRoute;
+            if (! $route || $route->is_default) {
+                throw ValidationException::withMessages([
+                    'version' => "Active Leave rule [{$rule->rule_name}] must target its own custom Approval Route.",
+                ]);
+            }
+
+            $expectedRoles = match ($roleName) {
+                'Employee/Requester' => $validShortDuration
+                    ? ['Department Manager']
+                    : ['Department Manager', 'HR Officer'],
+                'Department Manager', 'HR Officer', 'Finance Officer', 'IT Officer' => ['Final Approver'],
+            };
+            $steps = DB::table('workflow_steps as steps')
+                ->leftJoin('roles as assigned_roles', 'assigned_roles.id', '=', 'steps.assigned_role_id')
+                ->where('steps.workflow_version_id', $version->id)
+                ->where('steps.approval_route_id', $route->id)
+                ->orderBy('steps.route_step_order')
+                ->get([
+                    'steps.assignee_type',
+                    'steps.officer_responsibility_id',
+                    'assigned_roles.role_name',
+                ]);
+            if (
+                $steps->pluck('role_name')->all() !== $expectedRoles
+                || $steps->contains(fn ($step): bool => $step->assignee_type !== 'ROLE')
+            ) {
+                throw ValidationException::withMessages([
+                    'version' => "Custom Leave route [{$route->route_name}] must contain exactly: ".implode(' → ', $expectedRoles).'.',
+                ]);
+            }
+
+            if (in_array('HR Officer', $expectedRoles, true)) {
+                $hrStep = $steps->last();
+                $hrRoleId = Role::query()
+                    ->where('role_name', 'HR Officer')
+                    ->value('id');
+                $responsibilityId = $hrStep->officer_responsibility_id;
+                $responsibility = $responsibilityId === null
+                    ? null
+                    : OfficerResponsibilityDefinition::query()
+                        ->whereKey($responsibilityId)
+                        ->where('code', 'HR_LEAVE')
+                        ->where('officer_role_id', $hrRoleId)
+                        ->where('is_active', true)
+                        ->whereHas('requestTypes', fn ($query) => $query
+                            ->whereKey($version->workflow->request_type_id)
+                            ->where('type_name', 'Leave Request')
+                            ->where('is_active', true))
+                        ->first();
+                if (! $responsibility) {
+                    throw ValidationException::withMessages([
+                        'version' => 'The Employee Long Leave route must use an active HR Officer responsibility scoped to Leave Request.',
+                    ]);
+                }
+
+                $hrRole = Role::query()
+                    ->whereKey($hrRoleId)
+                    ->where('is_active', true)
+                    ->first();
+                $hrDepartments = Department::query()
+                    ->where('department_name', 'Human Resources')
+                    ->where('officer_role_id', $hrRoleId)
+                    ->where('is_active', true)
+                    ->get();
+                $activeStatusId = DB::table('lookup_values')
+                    ->join('lookup_categories', 'lookup_categories.id', '=', 'lookup_values.category_id')
+                    ->where('lookup_categories.category_code', 'MANAGER_ASSIGNMENT_STATUS')
+                    ->where('lookup_categories.is_active', true)
+                    ->where('lookup_values.value_code', 'ACTIVE')
+                    ->where('lookup_values.is_active', true)
+                    ->value('lookup_values.id');
+                $allocationDepartment = $hrDepartments->count() === 1
+                    ? $hrDepartments->first()
+                    : null;
+                $primaryAllocations = $activeStatusId === null || ! $allocationDepartment
+                    ? collect()
+                    : OfficerWorkAllocation::query()
+                        ->where('responsibility_id', $responsibility->id)
+                        ->where('officer_role_id', $hrRoleId)
+                        ->where('designation', 'PRIMARY')
+                        ->where('status_id', $activeStatusId)
+                        ->whereNull('revoked_at')
+                        ->where('effective_start_at', '<=', now())
+                        ->where(function ($query): void {
+                            $query->whereNull('effective_end_at')
+                                ->orWhere('effective_end_at', '>', now());
+                        })
+                        ->whereHas('scopes', fn ($query) => $query
+                            ->where('department_id', $allocationDepartment->id)
+                            ->where('request_type_id', $version->workflow->request_type_id))
+                        ->with([
+                            'responsibility.requestTypes',
+                            'officer.accountStatus.category',
+                            'scopes.department',
+                            'scopes.requestType',
+                        ])
+                        ->get();
+                $validPrimaryAllocation = $primaryAllocations->count() === 1
+                    && $hrRole !== null
+                    && app(OfficerActingAuthorityResolver::class)
+                        ->allocationScopeDepartmentIdForRequest(
+                            $primaryAllocations->first(),
+                            $hrRole,
+                            (int) $responsibility->id,
+                            (int) $allocationDepartment->id,
+                            (int) $version->workflow->request_type_id
+                        ) === (int) $allocationDepartment->id;
+                if (! $validPrimaryAllocation) {
+                    throw ValidationException::withMessages([
+                        'version' => 'The HR Leave responsibility must have exactly one valid active Primary allocation in the active Human Resources department before publishing.',
+                    ]);
+                }
+            }
+
+            $rulesByRole[$ruleKey] = [
+                'route_id' => (int) $route->id,
+                'duration_type' => $durationCondition?->operator,
+            ];
+        }
+
+        $requiredRuleKeys = [
+            'Employee/Requester/BETWEEN',
+            'Employee/Requester/GREATER_THAN',
+            'Department Manager',
+            'HR Officer',
+            'Finance Officer',
+            'IT Officer',
+        ];
+        if (
+            array_diff($requiredRuleKeys, array_keys($rulesByRole)) !== []
+            || collect($rulesByRole)->pluck('route_id')->unique()->count() !== 6
+        ) {
+            throw ValidationException::withMessages([
+                'version' => 'Role-based Leave routing must cover every requester role and employee duration band with distinct custom routes.',
+            ]);
+        }
+
     }
 
     private function isValidRuleCondition(
@@ -1103,6 +1347,27 @@ class WorkflowVersionService implements WorkflowVersionServiceInterface
         string $requestTypeName,
         WorkflowConditionFieldRegistry $fieldRegistry
     ): bool {
+        if (
+            $requestTypeName === 'Leave Request'
+            && $condition->field_key === 'requester_role'
+            && $condition->request_form_field_id === null
+        ) {
+            return $condition->operator === 'EQUALS'
+                && in_array(
+                    (string) $condition->condition_value,
+                    [
+                        'Employee/Requester',
+                        'Department Manager',
+                        'HR Officer',
+                        'Finance Officer',
+                        'IT Officer',
+                    ],
+                    true
+                )
+                && ($condition->condition_value_to === null || $condition->condition_value_to === '')
+                && ($condition->condition_values === null || $condition->condition_values === []);
+        }
+
         if ($version->request_form_schema_version_id !== null) {
             $field = $condition->requestFormField;
             if (

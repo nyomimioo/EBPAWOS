@@ -40,7 +40,13 @@ class StoreRequestSubmissionRequest extends FormRequest
 
         return array_merge(
             $rules,
-            app(RequestFormSchemaSubmissionValidator::class)->rulesFor($schemaVersion)
+            app(RequestFormSchemaSubmissionValidator::class)->rulesFor(
+                $schemaVersion,
+                $this->user(),
+                is_array($this->input('request_data'))
+                    ? $this->input('request_data')
+                    : []
+            )
         );
     }
 
@@ -103,6 +109,19 @@ class StoreRequestSubmissionRequest extends FormRequest
                     return;
                 }
 
+                $selectedRole = app(\App\Services\SelectedRoleContext::class)
+                    ->currentRole($this->user(), $this);
+                if (
+                    $selectedRole
+                    && in_array($selectedRole->role_name, ['Department Manager', 'HR Officer'], true)
+                    && $requestType->type_name !== 'Leave Request'
+                ) {
+                    $validator->errors()->add(
+                        'request_type_id',
+                        'Department Managers and HR Officers may submit only their own Leave Request.'
+                    );
+                }
+
                 $schemaValidator = app(RequestFormSchemaSubmissionValidator::class);
                 $schemaVersion = $this->publishedSchemaVersion();
                 if (! $schemaVersion || ! $schemaValidator->isUsable($schemaVersion)) {
@@ -130,6 +149,11 @@ class StoreRequestSubmissionRequest extends FormRequest
                 }
 
                 $schemaValidator->addUnexpectedFieldErrors(
+                    $validator,
+                    $schemaVersion,
+                    $requestData
+                );
+                $schemaValidator->addDynamicOptionErrors(
                     $validator,
                     $schemaVersion,
                     $requestData

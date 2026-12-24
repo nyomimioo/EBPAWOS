@@ -219,6 +219,48 @@ class WorkflowRuleConditionService implements WorkflowRuleConditionServiceInterf
         $fieldKey = $data['field_key'] ?? '';
         $schemaVersionId = $rule->workflowVersion?->request_form_schema_version_id;
 
+        if ($fieldKey === 'requester_role') {
+            $requestTypeName = $rule->workflowVersion?->workflow?->requestType?->type_name;
+            $value = $data['condition_value'] ?? null;
+            if (
+                $requestTypeName !== 'Leave Request'
+                || ! is_string($value)
+                || ! in_array(
+                    $value,
+                    [
+                        'Employee/Requester',
+                        'Department Manager',
+                        'HR Officer',
+                        'Finance Officer',
+                        'IT Officer',
+                    ],
+                    true
+                )
+                || strtoupper((string) ($data['operator'] ?? '')) !== 'EQUALS'
+            ) {
+                throw ValidationException::withMessages([
+                    'condition_value' => 'Requester Role conditions must equal Employee/Requester, Department Manager, HR Officer, Finance Officer, or IT Officer.',
+                ]);
+            }
+
+            $validated = $this->definitionValidator->validateLegacy('string', [
+                ...$data,
+                'operator' => 'EQUALS',
+            ]);
+
+            return [
+                'condition_group_id' => $groupId,
+                'request_form_field_id' => null,
+                'field_key' => 'requester_role',
+                'operator' => 'EQUALS',
+                'condition_value' => $validated['condition_value'],
+                'condition_value_to' => null,
+                ...(Schema::hasColumn('workflow_rule_conditions', 'condition_values')
+                    ? ['condition_values' => null]
+                    : []),
+            ];
+        }
+
         if ($schemaVersionId !== null) {
             $field = RequestFormField::query()
                 ->where('request_form_schema_version_id', $schemaVersionId)

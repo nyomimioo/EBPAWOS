@@ -4,6 +4,8 @@ namespace App\Repositories;
 
 use App\Contracts\PositionRepositoryInterface;
 use App\Models\Position;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class PositionRepository extends BaseRepository implements PositionRepositoryInterface
@@ -18,6 +20,25 @@ class PositionRepository extends BaseRepository implements PositionRepositoryInt
         ?int $departmentId = null,
         ?bool $isActive = null
     ): Collection {
+        return $this->positionQuery($search, $departmentId, $isActive)->get();
+    }
+
+    public function paginateSearch(
+        string $search = '',
+        ?int $departmentId = null,
+        ?bool $isActive = null,
+        int $perPage = 10
+    ): LengthAwarePaginator {
+        return $this->positionQuery($search, $departmentId, $isActive)
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    private function positionQuery(
+        string $search,
+        ?int $departmentId,
+        ?bool $isActive
+    ): Builder {
         return $this->model->newQuery()
             ->with(['department', 'roles'])
             ->withCount('users')
@@ -35,7 +56,6 @@ class PositionRepository extends BaseRepository implements PositionRepositoryInt
             ->when($isActive !== null, function ($query) use ($isActive) {
                 $query->where('is_active', $isActive);
             })
-            ->orderBy('position_name')
-            ->get();
+            ->orderBy('position_name');
     }
 }

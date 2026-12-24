@@ -43,7 +43,7 @@ class SaveRequestFormFieldRequest extends FormRequest
             'is_conditionable' => ['required', 'boolean'],
             'validation_config' => [
                 'nullable',
-                'array:min_length,max_length,minimum,maximum,start_field,end_field',
+                'array:min_length,max_length,minimum,maximum,start_field,end_field,data_source,parent_field,option_value,option_label',
             ],
             'validation_config.min_length' => ['nullable', 'integer', 'min:0'],
             'validation_config.max_length' => ['nullable', 'integer', 'min:0', 'max:5000'],
@@ -60,6 +60,19 @@ class SaveRequestFormFieldRequest extends FormRequest
                 'string',
                 'max:80',
                 'regex:/\A[a-z][a-z0-9_]*\z/',
+            ],
+            'validation_config.data_source' => [
+                'nullable',
+                Rule::in(['departments', 'department_positions']),
+            ],
+            'validation_config.parent_field' => [
+                'nullable',
+                Rule::in(['requested_department_id']),
+            ],
+            'validation_config.option_value' => ['nullable', Rule::in(['id'])],
+            'validation_config.option_label' => [
+                'nullable',
+                Rule::in(['department_name', 'position_name']),
             ],
             'options' => ['nullable', 'array'],
             'options.*' => ['required', 'array:value,label'],

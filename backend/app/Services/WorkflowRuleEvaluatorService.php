@@ -148,6 +148,15 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
             }
         }
 
+        if (
+            $request->requestType->type_name === 'Leave Request'
+            && $rules->isNotEmpty()
+        ) {
+            throw new RuntimeException(
+                'No configured Leave Request approval route matched the submitter role and request details; the default route was not used.'
+            );
+        }
+
         $defaultRoute = $version->approvalRoutes
             ->first(fn (ApprovalRoute $route): bool => $route->is_default && $route->is_active);
 
@@ -201,6 +210,30 @@ class WorkflowRuleEvaluatorService implements WorkflowRuleEvaluatorInterface
         WorkflowRuleCondition $condition,
         Request $request
     ): bool {
+        if (
+            $condition->field_key === 'requester_role'
+            && $condition->request_form_field_id === null
+        ) {
+            $request->loadMissing('submittedRole');
+            $actualRole = $request->submittedRole?->role_name;
+            $expectedRole = (string) $condition->condition_value;
+
+            return $actualRole !== null
+                && $condition->operator === 'EQUALS'
+                && in_array(
+                    $expectedRole,
+                    [
+                        'Employee/Requester',
+                        'Department Manager',
+                        'HR Officer',
+                        'Finance Officer',
+                        'IT Officer',
+                    ],
+                    true
+                )
+                && $actualRole === $expectedRole;
+        }
+
         $requestData = $request->request_data ?? [];
         if (! is_array($requestData)) {
             return false;

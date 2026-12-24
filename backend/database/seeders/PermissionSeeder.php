@@ -24,6 +24,14 @@ class PermissionSeeder extends Seeder
                 'view',
                 'send',
             ],
+            'employee-registrations' => [
+                'create',
+                'view',
+                'review',
+            ],
+            'employee-registration-settings' => [
+                'manage',
+            ],
             'roles' => [
                 'view',
                 'create',
@@ -53,6 +61,9 @@ class PermissionSeeder extends Seeder
                 'revoke',
                 'history',
                 'manage',
+            ],
+            'officer-work-allocations' => [
+                'manage-non-hr',
             ],
             'positions' => [
                 'view',

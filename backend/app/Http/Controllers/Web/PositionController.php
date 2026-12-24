@@ -34,10 +34,11 @@ class PositionController extends Controller
             : ($request->input('status') === 'inactive' ? false : null);
 
         return view('positions.index', [
-            'positions' => $this->positionService->getPositions(
+            'positions' => $this->positionService->paginatePositions(
                 $search,
                 $departmentId,
-                $isActive
+                $isActive,
+                10
             ),
             'search' => $search,
             'departmentId' => $departmentId,
@@ -63,11 +64,19 @@ class PositionController extends Controller
             $department,
             true
         );
+        $positions = $positions->filter(fn (Position $position): bool => $position->roles
+            ->contains(fn (Role $role): bool => $role->is_active
+                && $role->role_name !== 'System Administrator'));
 
         return response()->json(
             $positions->map(fn (Position $position) => [
                 'id' => $position->id,
                 'name' => $position->position_name,
+                'roles' => $position->roles
+                    ->filter(fn (Role $role): bool => $role->is_active
+                        && $role->role_name !== 'System Administrator')
+                    ->pluck('role_name')
+                    ->values(),
             ])->values()
         );
     }

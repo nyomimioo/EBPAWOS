@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Department;
+use App\Models\RequestType;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkflowStep;
@@ -18,9 +19,23 @@ class WorkflowStepAssigneeResolver
     public function resolve(
         WorkflowStep $step,
         User $requester,
-        bool $lockForUpdate = true
-    ): User
-    {
+        bool $lockForUpdate = true,
+        ?RequestType $requestType = null
+    ): User {
+        return $this->resolveWithProvenance(
+            $step,
+            $requester,
+            $lockForUpdate,
+            $requestType
+        )->user;
+    }
+
+    public function resolveWithProvenance(
+        WorkflowStep $step,
+        User $requester,
+        bool $lockForUpdate = true,
+        ?RequestType $requestType = null
+    ): OfficerAssigneeProvenance {
         if ($step->assignee_type === 'USER') {
             if (
                 $step->eligibility_role_id === null
@@ -39,11 +54,13 @@ class WorkflowStepAssigneeResolver
                 ->find($step->eligibility_department_id);
 
             if ($role && $department && $this->officerAuthority->isOfficerRole($role)) {
-                return $this->officerAuthority->resolve(
+                return $this->officerAuthority->resolveWithProvenance(
                     $department,
                     $role,
                     $requester,
-                    $lockForUpdate
+                    $lockForUpdate,
+                    $step->officerResponsibility,
+                    $requestType
                 );
             }
 
@@ -56,7 +73,7 @@ class WorkflowStepAssigneeResolver
                 : null;
 
             if ($assignee) {
-                return $assignee;
+                return new OfficerAssigneeProvenance($assignee);
             }
 
             throw ValidationException::withMessages([
@@ -105,7 +122,10 @@ class WorkflowStepAssigneeResolver
             }
 
             if ($actingAssignments->count() === 1) {
-                return $actingAssignments->first()->user;
+                return new OfficerAssigneeProvenance(
+                    $actingAssignments->first()->user,
+                    basis: 'ACTING'
+                );
             }
 
             $primary = $this->eligibility
@@ -115,7 +135,7 @@ class WorkflowStepAssigneeResolver
                 ->first();
 
             if ($primary) {
-                return $primary;
+                return new OfficerAssigneeProvenance($primary);
             }
 
             throw ValidationException::withMessages([
@@ -124,11 +144,13 @@ class WorkflowStepAssigneeResolver
         }
 
         if ($this->officerAuthority->isOfficerRole($role)) {
-            return $this->officerAuthority->resolve(
+            return $this->officerAuthority->resolveWithProvenance(
                 $department,
                 $role,
                 $requester,
-                $lockForUpdate
+                $lockForUpdate,
+                $step->officerResponsibility,
+                $requestType
             );
         }
 
@@ -139,7 +161,7 @@ class WorkflowStepAssigneeResolver
             ->first();
 
         if ($assignee) {
-            return $assignee;
+            return new OfficerAssigneeProvenance($assignee);
         }
 
         throw ValidationException::withMessages([

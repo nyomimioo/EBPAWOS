@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\DataAccessScopeService;
+use App\Services\EmployeeRegistrationAuthority;
 use App\Services\SelectedRoleContext;
 use Illuminate\Http\Request;
 
@@ -12,7 +13,8 @@ class UserPolicy
 {
     public function __construct(
         private readonly DataAccessScopeService $dataAccessScope,
-        private readonly SelectedRoleContext $selectedRoleContext
+        private readonly SelectedRoleContext $selectedRoleContext,
+        private readonly EmployeeRegistrationAuthority $registrationAuthority
     ) {}
 
     public function viewAny(User $user): bool
@@ -48,7 +50,10 @@ class UserPolicy
 
     public function create(User $user): bool
     {
-        return $user->hasPermission('users.register');
+        return $this->registrationAuthority->canRegister(
+            $user,
+            $this->selectedRole($user)
+        );
     }
 
     public function updateProfile(User $user, User $model): bool

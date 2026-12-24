@@ -13,7 +13,7 @@
         </p>
     </div>
 
-    <x-filters.form action="{{ route('notifications.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+    <x-filters.form action="{{ route('notifications.index') }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-filters.search
             :value="$filters['search']"
             placeholder="Search notification title or message..." />
@@ -32,24 +32,11 @@
         <x-filters.date-range
             :from="$filters['date_from']"
             :to="$filters['date_to']" />
-        <x-filters.select
-            name="sort_by"
-            label="Sort By"
-            all-label="Default Sort"
-            :options="[['id' => 'created_at', 'label' => 'Created'], ['id' => 'title', 'label' => 'Title']]"
-            :value="$filters['sort_by']" />
-        <x-filters.select
-            name="sort_direction"
-            label="Direction"
-            all-label="Default Direction"
-            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
-            :value="$filters['sort_direction']" />
-        <x-filters.page-size :value="$filters['per_page']" />
         <div class="flex items-end gap-2">
             <x-filters.apply>Apply Filters</x-filters.apply>
             <x-filters.reset
                 href="{{ route('notifications.index') }}"
-                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
+                :active="true">Clear</x-filters.reset>
         </div>
     </x-filters.form>
     <x-filters.active :filters="$activeFilterLabels" />
@@ -114,6 +101,12 @@
                         <a href="{{ route('requests.show', $notification->related_id) }}"
                             class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
                             View Request
+                        </a>
+                        @endif
+                        @if($notification->related_type === \App\Models\EmployeeRegistration::class && $notification->related_id && auth()->user()->hasPermission('employee-registrations.review'))
+                        <a href="{{ route('employee-registrations.review.show', $notification->related_id) }}"
+                            class="mt-2 inline-flex text-xs font-semibold text-[#285CA3] hover:underline">
+                            Review Employee Registration
                         </a>
                         @endif
                     </div>

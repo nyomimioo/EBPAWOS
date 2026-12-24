@@ -83,7 +83,10 @@
         <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
             <div>
                 <h2 class="font-semibold text-[#142D4E]">Position Directory</h2>
-                <p class="mt-1 text-xs text-slate-500">{{ $positions->count() }} position(s) found</p>
+                <p class="mt-1 text-xs text-slate-500">
+                    Showing {{ $positions->firstItem() ?? 0 }} to {{ $positions->lastItem() ?? 0 }}
+                    of {{ $positions->total() }} positions
+                </p>
             </div>
             <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#285CA3]">
                 Organization
@@ -110,7 +113,8 @@
                             <div class="font-semibold text-slate-800">{{ $position->position_name }}</div>
                             <div class="mt-1 text-xs text-slate-400">Position ID: {{ $position->id }}</div>
                             @if($position->description)
-                            <p class="mt-2 max-w-xs text-xs text-slate-500">{{ $position->description }}</p>
+                            <p class="description-clamp mt-2 max-w-xs text-xs text-slate-500"
+                                title="{{ $position->description }}">{{ $position->description }}</p>
                             @endif
                         </td>
 
@@ -147,7 +151,7 @@
                         </td>
 
                         <td class="px-5 py-4">
-                            <div class="flex flex-col items-end gap-2">
+                            <x-table.actions :label="'Actions for '.$position->position_name">
                                 @if($position->is_active)
                                     @if(auth()->user()->hasPermission('positions.update'))
                                     <a href="{{ route('positions.edit', $position) }}"
@@ -164,7 +168,7 @@
                                         <form method="POST"
                                             action="{{ route('positions.deactivate', $position) }}"
                                             class="mt-3 space-y-2"
-                                            onsubmit="return confirm('Are you sure you want to deactivate this position?');">
+                                            data-confirm-message="{{ __('Are you sure you want to deactivate this position?') }}">
                                             @csrf
                                             <label class="block text-xs font-medium text-slate-700">Reason</label>
                                             <textarea name="reason" rows="2" required maxlength="1000"
@@ -181,7 +185,7 @@
                                     @if(auth()->user()->hasPermission('positions.reactivate'))
                                     <form method="POST"
                                         action="{{ route('positions.reactivate', $position) }}"
-                                        onsubmit="return confirm('Are you sure you want to reactivate this position?');">
+                                        data-confirm-message="{{ __('Are you sure you want to reactivate this position?') }}">
                                         @csrf
                                         <button type="submit"
                                             class="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-100">
@@ -190,7 +194,7 @@
                                     </form>
                                     @endif
                                 @endif
-                            </div>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty
@@ -216,6 +220,10 @@
                     @endforelse
                 </tbody>
             </table>
+        </div>
+
+        <div class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+            {{ $positions->onEachSide(1)->links() }}
         </div>
 
         <div class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">

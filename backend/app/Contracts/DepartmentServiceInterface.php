@@ -22,8 +22,13 @@ interface DepartmentServiceInterface
     ): Department;
 
     public function mergeDepartments(
-        Department $source,
-        Department $destination,
+        array $data,
+        User $actor,
+        string $ipAddress
+    ): Department;
+
+    public function separateDepartment(
+        Department $department,
         string $reason,
         User $actor,
         string $ipAddress

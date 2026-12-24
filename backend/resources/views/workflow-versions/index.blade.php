@@ -1,4 +1,4 @@
-﻿@extends('layouts.app')
+@extends('layouts.app')
 
 @section('title', 'Workflow Versions | EBPAWOS')
 @section('page-heading', 'Workflow Version Management')
@@ -6,12 +6,6 @@
 
 @section('content')
 <div class="space-y-5">
-
-    @if(session('success'))
-    <div role="status" class="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-        {{ session('success') }}
-    </div>
-    @endif
 
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -40,7 +34,7 @@
 
             @can('workflows.update')
             <form method="POST" action="{{ route('workflows.versions.store', $workflow) }}"
-                onsubmit="return confirm('Create a new draft version for this workflow?');">
+                data-confirm-message="{{ __('Create a new draft version for this workflow?') }}">
                 @csrf
                 <button type="submit"
                     class="inline-flex items-center justify-center rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#285CA3]">
@@ -186,7 +180,7 @@
                         </td>
 
                         <td class="whitespace-nowrap px-5 py-4">
-    <div class="flex items-center gap-2">
+    <x-table.actions :label="'Actions for workflow version '.$version->version_number">
         @can('workflows.view')
         <a href="{{ route('workflows.versions.steps.index', [$workflow, $version]) }}"
             class="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
@@ -208,7 +202,7 @@
             @can('workflow-versions.publish')
             <form method="POST"
                 action="{{ route('workflows.versions.publish', [$workflow, $version]) }}"
-                onsubmit="return confirm('Publish this workflow version? Published versions cannot be edited.');">
+                data-confirm-message="{{ __('Publish this workflow version? Published versions cannot be edited.') }}">
                 @csrf
                 <button type="submit"
                     class="inline-flex items-center justify-center rounded-lg bg-[#142D4E] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#285CA3]">
@@ -217,7 +211,7 @@
             </form>
             @endcan
         @endif
-    </div>
+    </x-table.actions>
 </td>
                     </tr>
                     @empty

@@ -6,9 +6,9 @@ use App\Contracts\UserServiceInterface;
 use App\Filters\EmployeeFilter;
 use App\Filters\FilterInput;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\RegisterEmployeeRequest;
-use App\Models\Role;
+use App\Models\Department;
 use App\Models\LookupValue;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\DataAccessScopeService;
 use App\Services\EmployeeFieldVisibilityService;
@@ -26,29 +26,6 @@ class UserController extends Controller
         private readonly EmployeeFieldVisibilityService $employeeFieldVisibility,
         private readonly SelectedRoleContext $selectedRoleContext
     ) {}
-
-    public function create(Request $request): View
-    {
-        $role = $this->selectedRole($request);
-        $this->authorize('create', User::class);
-        $departments = $this->activeDepartments($request->user(), $role);
-
-        return view('users.create', compact('departments'));
-    }
-
-    public function store(RegisterEmployeeRequest $request): RedirectResponse
-    {
-        $this->userService->registerEmployee(
-            $request->validated(),
-            $request->user(),
-            $this->selectedRole($request),
-            $request->ip()
-        );
-
-        return redirect()
-            ->route('users.index')
-            ->with('success', $this->systemMessageText('EMPLOYEE_REGISTERED'));
-    }
 
     public function index(Request $request)
     {
@@ -168,6 +145,7 @@ class UserController extends Controller
             'activeFilterLabels'
         ));
     }
+
     public function show(int $user, Request $request)
     {
         $role = $this->selectedRole($request);

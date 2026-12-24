@@ -10,6 +10,7 @@ use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
 use App\Models\User;
 use App\Support\RequestForms\ComputedFieldCalculatorRegistry;
+use App\Support\RequestForms\RequestFormDynamicOptionSource;
 use App\Support\RequestForms\RequestFormFieldTypes;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -257,8 +258,7 @@ class RequestFormSchemaService
             }
 
             $dateInputFieldKeys = $fields
-                ->filter(fn (RequestFormField $field): bool =>
-                    $field->source === 'INPUT' && $field->field_type === 'date'
+                ->filter(fn (RequestFormField $field): bool => $field->source === 'INPUT' && $field->field_type === 'date'
                 )
                 ->pluck('field_key')
                 ->all();
@@ -375,6 +375,33 @@ class RequestFormSchemaService
         }
         $config = array_filter($config, fn ($value) => $value !== null && $value !== '');
         $options = array_values($options);
+        if (RequestFormDynamicOptionSource::hasConfiguration($config)) {
+            $dataSource = (string) ($config['data_source'] ?? '');
+            $dynamicConfiguration = RequestFormDynamicOptionSource::configurationFor($dataSource);
+
+            if (
+                $source !== 'INPUT'
+                || $fieldType !== 'select'
+                || $dynamicConfiguration === null
+                || $options !== []
+                || array_diff(array_keys($config), array_keys($dynamicConfiguration)) !== []
+                || array_diff_assoc($config, $dynamicConfiguration) !== []
+            ) {
+                throw ValidationException::withMessages([
+                    'validation_config.data_source' => 'Choose a supported dynamic source for an Input Dropdown and do not configure manual options.',
+                ]);
+            }
+
+            $config = $dynamicConfiguration;
+            if (
+                $dataSource === RequestFormDynamicOptionSource::DEPARTMENT_POSITIONS
+                && $fieldKey !== RequestFormDynamicOptionSource::POSITION_FIELD_KEY
+            ) {
+                throw ValidationException::withMessages([
+                    'field_key' => 'The Department Positions source is reserved for the requested_position_id field.',
+                ]);
+            }
+        }
 
         if ($source === 'COMPUTED') {
             $calculatorKey = (string) ($data['calculator_key'] ?? '');
@@ -455,6 +482,26 @@ class RequestFormSchemaService
 
     private function validateInputConfiguration(string $fieldType, array $config, array $options): void
     {
+        $dataSource = (string) ($config['data_source'] ?? '');
+        if (in_array($dataSource, [
+            RequestFormDynamicOptionSource::DEPARTMENTS,
+            RequestFormDynamicOptionSource::DEPARTMENT_POSITIONS,
+        ], true)) {
+            if (
+                $fieldType !== 'select'
+                || $config !== RequestFormDynamicOptionSource::configurationFor($dataSource)
+                || $options !== []
+            ) {
+                throw ValidationException::withMessages([
+                    'validation_config.data_source' => $dataSource === RequestFormDynamicOptionSource::DEPARTMENTS
+                        ? 'The Departments source requires an Input Dropdown with automatic Department ID and name mappings.'
+                        : 'The Department Positions source requires the requested_department_id parent and automatic Position ID and name mappings.',
+                ]);
+            }
+
+            return;
+        }
+
         $allowedKeys = match ($fieldType) {
             'text', 'textarea' => ['min_length', 'max_length'],
             'integer', 'decimal', 'date', 'time' => ['minimum', 'maximum'],
@@ -564,9 +611,9 @@ class RequestFormSchemaService
             max(0, (int) config('request_form_schemas.numeric.max_decimal_places', 10))
         );
         $decimalPattern = $maxDecimalPlaces > 0
-            ? '(?:\.\d{1,' . $maxDecimalPlaces . '})?'
+            ? '(?:\.\d{1,'.$maxDecimalPlaces.'})?'
             : '';
-        $pattern = '/\A-?\d{1,' . $maxIntegerDigits . '}' . $decimalPattern . '\z/';
+        $pattern = '/\A-?\d{1,'.$maxIntegerDigits.'}'.$decimalPattern.'\z/';
         $value = (string) $value;
 
         if (! preg_match($pattern, $value)) {

@@ -1,13 +1,22 @@
 <?php
 
+use App\Http\Controllers\Auth\EmployeeInvitationController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Web\AddressLocationController;
+use App\Http\Controllers\Web\ApprovalRouteController;
 use App\Http\Controllers\Web\AuditLogController;
 use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DepartmentController;
+use App\Http\Controllers\Web\DepartmentHrWorkAllocationController;
 use App\Http\Controllers\Web\DepartmentManagerAssignmentController;
-use App\Http\Controllers\Web\OfficerActingAssignmentController;
+use App\Http\Controllers\Web\EmployeeRegistrationController;
+use App\Http\Controllers\Web\EmployeeRegistrationReviewController;
+use App\Http\Controllers\Web\EmployeeRegistrationSettingsController;
+use App\Http\Controllers\Web\LocaleController;
 use App\Http\Controllers\Web\NotificationController;
+use App\Http\Controllers\Web\OfficerActingAssignmentController;
+use App\Http\Controllers\Web\OfficerWorkAllocationController;
 use App\Http\Controllers\Web\PositionController;
 use App\Http\Controllers\Web\ProfileController;
 use App\Http\Controllers\Web\ReportsController;
@@ -16,17 +25,15 @@ use App\Http\Controllers\Web\RequestFormSchemaController;
 use App\Http\Controllers\Web\RequestTypeController;
 use App\Http\Controllers\Web\RoleContextController;
 use App\Http\Controllers\Web\RolePermissionController;
-use App\Http\Controllers\Web\SystemSettingController;
 use App\Http\Controllers\Web\SystemMessageController;
-use App\Http\Controllers\Web\LocaleController;
-use App\Http\Controllers\Web\WorkflowController;
-use App\Http\Controllers\Web\WorkflowVersionController;
-use App\Http\Controllers\Web\WorkflowStepController;
-use App\Http\Controllers\Web\WorkflowRuleController;
-use App\Http\Controllers\Web\WorkflowRuleConditionController;
-use App\Http\Controllers\Web\ApprovalRouteController;
-use App\Http\Controllers\Web\WorkflowExecutionController;
+use App\Http\Controllers\Web\SystemSettingController;
 use App\Http\Controllers\Web\UserController;
+use App\Http\Controllers\Web\WorkflowController;
+use App\Http\Controllers\Web\WorkflowExecutionController;
+use App\Http\Controllers\Web\WorkflowRuleConditionController;
+use App\Http\Controllers\Web\WorkflowRuleController;
+use App\Http\Controllers\Web\WorkflowStepController;
+use App\Http\Controllers\Web\WorkflowVersionController;
 use Illuminate\Support\Facades\Route;
 
 // Authentication routes
@@ -37,7 +44,39 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [LoginController::class, 'store'])
         ->middleware('throttle:login')
         ->name('login.store');
+
+    Route::get('/forgot-password', [PasswordResetController::class, 'create'])
+        ->name('password.request');
+
+    Route::post('/forgot-password', [PasswordResetController::class, 'store'])
+        ->middleware('throttle:6,1')
+        ->name('password.email');
+
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'edit'])
+        ->name('password.reset');
+
+    Route::post('/reset-password', [PasswordResetController::class, 'update'])
+        ->middleware('throttle:6,1')
+        ->name('password.update');
+
+    Route::get('/employee-invitations/{token}', [EmployeeInvitationController::class, 'show'])
+        ->where('token', '[a-f0-9]{64}')
+        ->name('employee-invitations.show');
+
+    Route::post('/employee-invitations/{token}/activate', [EmployeeInvitationController::class, 'activate'])
+        ->where('token', '[a-f0-9]{64}')
+        ->middleware('throttle:6,1')
+        ->name('employee-invitations.activate');
+
+    Route::post('/employee-invitations/{token}/resend', [EmployeeInvitationController::class, 'resend'])
+        ->where('token', '[a-f0-9]{64}')
+        ->middleware('throttle:3,1')
+        ->name('employee-invitations.resend');
 });
+
+Route::get('/', fn () => redirect()->route(
+    auth()->check() ? 'dashboard' : 'login'
+))->name('home');
 
 // Authenticated routes
 Route::middleware(['auth', 'selected.role'])->group(function () {
@@ -67,10 +106,25 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
         ->middleware('can:requests.submit')
         ->name('requests.store');
 
+    Route::get('/requests/departments/{department}/positions', [
+        RequestController::class,
+        'departmentPositions',
+    ])
+        ->whereNumber('department')
+        ->name('requests.department-positions');
+
     Route::post('/requests/{employeeRequest}/resubmit', [RequestController::class, 'resubmit'])
         ->whereNumber('employeeRequest')
         ->middleware('can:requests.resubmit')
         ->name('requests.resubmit');
+
+    Route::post('/requests/{employeeRequest}/recover-leave-approval-sequence', [
+        WorkflowExecutionController::class,
+        'recoverLeaveApprovalSequence',
+    ])
+        ->whereNumber('employeeRequest')
+        ->middleware('can:workflows.update')
+        ->name('requests.recover-leave-approval-sequence');
 
     Route::get('/requests/{employeeRequest}', [RequestController::class, 'show'])
         ->whereNumber('employeeRequest')
@@ -204,14 +258,6 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
 
     // User Management
     Route::prefix('users')->name('users.')->group(function () {
-        Route::get('/create', [UserController::class, 'create'])
-            ->middleware('can:users.register')
-            ->name('create');
-
-        Route::post('/', [UserController::class, 'store'])
-            ->middleware('can:users.register')
-            ->name('store');
-
         Route::get('/', [UserController::class, 'index'])
             ->middleware('can:users.view')
             ->name('index');
@@ -221,6 +267,71 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->whereNumber('user')
             ->name('show');
     });
+
+    Route::get('/employee-registrations/create', [EmployeeRegistrationController::class, 'create'])
+        ->middleware('can:employee-registrations.create')
+        ->name('employee-registrations.create');
+
+    Route::post('/employee-registrations', [EmployeeRegistrationController::class, 'store'])
+        ->middleware('can:employee-registrations.create')
+        ->name('employee-registrations.store');
+
+    Route::get('/employee-registrations/review', [EmployeeRegistrationReviewController::class, 'index'])
+        ->middleware('can:employee-registrations.review')
+        ->name('employee-registrations.review');
+
+    Route::get('/employee-registrations/review/{registration}', [
+        EmployeeRegistrationReviewController::class,
+        'show',
+    ])
+        ->whereNumber('registration')
+        ->middleware('can:employee-registrations.review')
+        ->name('employee-registrations.review.show');
+
+    Route::post('/employee-registrations/review/{registration}/approve', [
+        EmployeeRegistrationReviewController::class,
+        'approve',
+    ])
+        ->whereNumber('registration')
+        ->middleware('can:employee-registrations.review')
+        ->name('employee-registrations.review.approve');
+
+    Route::post('/employee-registrations/review/{registration}/reject', [
+        EmployeeRegistrationReviewController::class,
+        'reject',
+    ])
+        ->whereNumber('registration')
+        ->middleware('can:employee-registrations.review')
+        ->name('employee-registrations.review.reject');
+
+    Route::get('/employee-registrations', [EmployeeRegistrationController::class, 'index'])
+        ->middleware('can:employee-registrations.create')
+        ->name('employee-registrations.index');
+
+    Route::get('/employee-registrations/{registration}', [EmployeeRegistrationController::class, 'show'])
+        ->whereNumber('registration')
+        ->middleware('can:employee-registrations.create')
+        ->name('employee-registrations.show');
+
+    Route::post('/employee-registrations/{registration}/resend-invitation', [
+        EmployeeRegistrationController::class,
+        'resendInvitation',
+    ])
+        ->whereNumber('registration')
+        ->middleware(['can:employee-registrations.create', 'throttle:5,1'])
+        ->name('employee-registrations.resend-invitation');
+
+    Route::prefix('employee-registration-settings')
+        ->name('employee-registration-settings.')
+        ->middleware('can:employee-registration-settings.manage')
+        ->group(function () {
+            Route::get('/', [EmployeeRegistrationSettingsController::class, 'index'])
+                ->name('index');
+            Route::post('/assign', [EmployeeRegistrationSettingsController::class, 'assign'])
+                ->name('assign');
+            Route::post('/revoke', [EmployeeRegistrationSettingsController::class, 'revoke'])
+                ->name('revoke');
+        });
     // Position Management
     Route::prefix('positions')->name('positions.')->group(function () {
         Route::get('/by-department/{department}', [PositionController::class, 'byDepartment'])
@@ -263,9 +374,13 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->middleware('can:departments.deactivate')
             ->name('deactivate');
 
-        Route::post('/{department}/merge', [DepartmentController::class, 'merge'])
+        Route::post('/merge', [DepartmentController::class, 'merge'])
             ->middleware('can:departments.merge')
             ->name('merge');
+
+        Route::post('/{department}/separate', [DepartmentController::class, 'separate'])
+            ->middleware('can:departments.merge')
+            ->name('separate');
 
         Route::post('/{department}/reactivate', [DepartmentController::class, 'reactivate'])
             ->middleware('can:departments.reactivate')
@@ -298,6 +413,79 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             Route::post('/{assignment}/revoke', [DepartmentManagerAssignmentController::class, 'revoke'])
                 ->middleware('can:department-manager-assignments.revoke')
                 ->name('revoke');
+        });
+
+    Route::prefix('my-department/hr-work-allocations')
+        ->name('department-hr-work-allocations.')
+        ->group(function () {
+            Route::get('/primary', [DepartmentHrWorkAllocationController::class, 'primary'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('primary');
+
+            Route::get('/backups', [DepartmentHrWorkAllocationController::class, 'backups'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('backups');
+
+            Route::post('/allocations', [DepartmentHrWorkAllocationController::class, 'save'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('save');
+
+            Route::post('/allocations/{allocation}/revoke', [DepartmentHrWorkAllocationController::class, 'revoke'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('revoke');
+
+            Route::get('/acting', [DepartmentHrWorkAllocationController::class, 'acting'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('acting');
+
+            Route::post('/acting', [DepartmentHrWorkAllocationController::class, 'saveActing'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('acting.save');
+
+            Route::post('/acting/{acting}/revoke', [DepartmentHrWorkAllocationController::class, 'revokeActing'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('acting.revoke');
+
+            Route::get('/history', [DepartmentHrWorkAllocationController::class, 'history'])
+                ->middleware('can:officer-acting-assignments.manage')
+                ->name('history');
+
+        });
+
+    // Dynamic Officer Work Allocation
+    Route::prefix('officer-work-allocations')
+        ->name('officer-work-allocations.')
+        ->group(function () {
+            Route::get('/responsibilities', [OfficerWorkAllocationController::class, 'responsibilities'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('responsibilities');
+            Route::post('/responsibilities', [OfficerWorkAllocationController::class, 'saveResponsibility'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('responsibilities.save');
+            Route::get('/acting', [OfficerWorkAllocationController::class, 'acting'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('acting');
+            Route::post('/acting', [OfficerWorkAllocationController::class, 'saveActing'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('acting.save');
+            Route::post('/acting/{acting}/revoke', [OfficerWorkAllocationController::class, 'revokeActing'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('acting.revoke');
+            Route::get('/tasks', [OfficerWorkAllocationController::class, 'pendingOfficerTasks'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('tasks');
+            Route::post('/tasks/{task}/reassign', [OfficerWorkAllocationController::class, 'reassignOfficerTask'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('tasks.reassign');
+            Route::get('/', [OfficerWorkAllocationController::class, 'allocations'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('allocations');
+            Route::post('/', [OfficerWorkAllocationController::class, 'saveAllocation'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('allocations.save');
+            Route::post('/{allocation}/revoke', [OfficerWorkAllocationController::class, 'revokeAllocation'])
+                ->middleware('can:officer-work-allocations.manage-non-hr')
+                ->name('allocations.revoke');
         });
 
     // Officer Acting Assignments
@@ -404,13 +592,26 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->name('reactivate');
     });
 
-    // Role & Permissions
+    // Access Control
+    Route::get('/access-control', [RolePermissionController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\Role')
+        ->name('access-control.index');
+
+    Route::get('/access-control/roles/{role}/permissions', [RolePermissionController::class, 'edit'])
+        ->middleware('can:view,role')
+        ->name('access-control.roles.edit');
+
+    Route::put('/access-control/roles/{role}/permissions', [RolePermissionController::class, 'update'])
+        ->middleware('can:updatePermissions,role')
+        ->name('access-control.roles.update');
+
+    // Legacy role-permission routes
     Route::get('/roles/permissions', [RolePermissionController::class, 'index'])
         ->middleware('can:viewAny,App\Models\Role')
         ->name('roles.permissions.index');
 
     Route::get('/roles/{role}/permissions', [RolePermissionController::class, 'edit'])
-        ->middleware('can:updatePermissions,role')
+        ->middleware('can:view,role')
         ->name('roles.permissions.edit');
 
     Route::put('/roles/{role}/permissions', [RolePermissionController::class, 'update'])
@@ -423,7 +624,10 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->name('workflows.index');
     });
 
-    Route::middleware('can:workflows.create')->group(function () {
+    Route::middleware([
+        'workflow.config:workflows.create',
+        'can:workflows.create',
+    ])->group(function () {
         Route::get('/workflows/create', [WorkflowController::class, 'create'])
             ->name('workflows.create');
 
@@ -431,15 +635,24 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->name('workflows.store');
     });
 
-    Route::middleware('can:workflows.update')->group(function () {
+    Route::middleware([
+        'workflow.config:workflows.update',
+        'can:workflows.update',
+    ])->group(function () {
         Route::get('/workflows/{workflow}/edit', [WorkflowController::class, 'edit'])
             ->name('workflows.edit');
 
         Route::put('/workflows/{workflow}', [WorkflowController::class, 'update'])
             ->name('workflows.update');
+
+        Route::delete('/workflows/{workflow}', [WorkflowController::class, 'destroy'])
+            ->name('workflows.destroy');
     });
 
-    Route::middleware('can:workflows.activate')->group(function () {
+    Route::middleware([
+        'workflow.config:workflows.activate',
+        'can:workflows.activate',
+    ])->group(function () {
         Route::patch('/workflows/{workflow}/activate', [WorkflowController::class, 'activate'])
             ->name('workflows.activate');
 
@@ -447,7 +660,10 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
             ->name('workflows.reactivate');
     });
 
-    Route::middleware('can:workflows.deactivate')->group(function () {
+    Route::middleware([
+        'workflow.config:workflows.deactivate',
+        'can:workflows.deactivate',
+    ])->group(function () {
         Route::patch('/workflows/{workflow}/deactivate', [WorkflowController::class, 'deactivate'])
             ->name('workflows.deactivate');
     });
@@ -461,15 +677,18 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('index');
 
             Route::post('/', [WorkflowVersionController::class, 'store'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::put('/{version}/form-schema', [WorkflowVersionController::class, 'pinFormSchema'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('schema-pin.update');
 
             Route::post('/{version}/publish', [WorkflowVersionController::class, 'publish'])
-                ->middleware('can:workflow-versions.publish')
+                ->middleware([
+                    'workflow.config:workflow-versions.publish',
+                    'can:workflow-versions.publish',
+                ])
                 ->name('publish');
         });
 
@@ -482,15 +701,15 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('index');
 
             Route::post('/', [ApprovalRouteController::class, 'store'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::patch('/{route}/default', [ApprovalRouteController::class, 'setDefault'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('default');
 
             Route::delete('/{route}', [ApprovalRouteController::class, 'destroy'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('destroy');
         });
 
@@ -503,39 +722,39 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('index');
 
             Route::get('/assignee-departments', [WorkflowStepController::class, 'departmentsForRole'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('assignee-departments');
 
             Route::get('/assignee-employees', [WorkflowStepController::class, 'employeesForRoleAndDepartment'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('assignee-employees');
 
             Route::get('/create', [WorkflowStepController::class, 'create'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('create');
 
             Route::post('/', [WorkflowStepController::class, 'store'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::get('/{step}/edit', [WorkflowStepController::class, 'edit'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('edit');
 
             Route::put('/{step}', [WorkflowStepController::class, 'update'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('update');
 
             Route::patch('/{step}/move', [WorkflowStepController::class, 'move'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('move');
 
             Route::delete('/{step}', [WorkflowStepController::class, 'destroy'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('destroy');
         });
 
-// Workflow Rule Management
+    // Workflow Rule Management
     Route::prefix('/workflows/{workflow}/versions/{version}/rules')
         ->name('workflows.versions.rules.')
         ->group(function () {
@@ -544,31 +763,31 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('index');
 
             Route::get('/create', [WorkflowRuleController::class, 'create'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('create');
 
             Route::post('/', [WorkflowRuleController::class, 'store'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::get('/{rule}/edit', [WorkflowRuleController::class, 'edit'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('edit');
 
             Route::put('/{rule}', [WorkflowRuleController::class, 'update'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('update');
 
             Route::patch('/{rule}/activate', [WorkflowRuleController::class, 'activate'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('activate');
 
             Route::patch('/{rule}/deactivate', [WorkflowRuleController::class, 'deactivate'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('deactivate');
 
             Route::patch('/{rule}/reactivate', [WorkflowRuleController::class, 'reactivate'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('reactivate');
         });
 
@@ -577,15 +796,15 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
         ->name('workflows.versions.rules.groups.')
         ->group(function () {
             Route::post('/', [WorkflowRuleConditionController::class, 'storeGroup'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::patch('/{group}/move', [WorkflowRuleConditionController::class, 'moveGroup'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('move');
 
             Route::delete('/{group}', [WorkflowRuleConditionController::class, 'destroyGroup'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('destroy');
         });
 
@@ -597,28 +816,27 @@ Route::middleware(['auth', 'selected.role'])->group(function () {
                 ->name('index');
 
             Route::get('/create', [WorkflowRuleConditionController::class, 'create'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('create');
 
             Route::post('/', [WorkflowRuleConditionController::class, 'store'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('store');
 
             Route::get('/{condition}/edit', [WorkflowRuleConditionController::class, 'edit'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('edit');
 
             Route::put('/{condition}', [WorkflowRuleConditionController::class, 'update'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('update');
 
             Route::delete('/{condition}', [WorkflowRuleConditionController::class, 'destroy'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('destroy');
 
             Route::patch('/reorder', [WorkflowRuleConditionController::class, 'reorder'])
-                ->middleware('can:workflows.update')
+                ->middleware(['workflow.config:workflows.update', 'can:workflows.update'])
                 ->name('reorder');
         });
 });
-

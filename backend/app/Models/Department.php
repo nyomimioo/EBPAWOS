@@ -12,6 +12,7 @@ class Department extends Model
     protected $fillable = [
         'department_name',
         'description',
+        'officer_role_id',
         'is_active',
         'deactivated_at',
         'deactivation_reason',
@@ -29,6 +30,11 @@ class Department extends Model
     public function positions(): HasMany
     {
         return $this->hasMany(Position::class);
+    }
+
+    public function officerRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'officer_role_id');
     }
 
     public function users(): HasMany

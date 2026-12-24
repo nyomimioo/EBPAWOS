@@ -166,6 +166,7 @@ class DashboardDbacIntegrationTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Current approval tasks')
+            ->assertDontSee('Dashboard filters')
             ->assertSee('Authorized request')
             ->assertDontSee('Other department request');
 
@@ -240,6 +241,14 @@ class DashboardDbacIntegrationTest extends TestCase
                 $this->assertArrayHasKey('onboarding', $data);
             }
         }
+
+        $this->actingAs($officers['HR Officer'])
+            ->withSession([
+                'selected_role_id' => $this->roles['HR Officer']->id,
+            ])
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('Dashboard filters');
     }
 
     public function test_final_approver_dashboard_excludes_earlier_steps_and_other_requesters_tasks(): void
@@ -349,6 +358,11 @@ class DashboardDbacIntegrationTest extends TestCase
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('System Administration')
+            ->assertSee('System Administrator')
+            ->assertSee('My Profile')
+            ->assertSee('href="'.route('profile.show').'"', false)
+            ->assertSee('Logout')
+            ->assertDontSee('Request Management')
             ->assertSee('Workflow publication status')
             ->assertDontSee('Current approval tasks')
             ->assertDontSee('Start a request')
@@ -367,7 +381,9 @@ class DashboardDbacIntegrationTest extends TestCase
         $this->get(route('dashboard'))
             ->assertOk()
             ->assertSee('My Requests')
+            ->assertSee('Request Management')
             ->assertSee('Start a request')
+            ->assertSee('Dashboard filters')
             ->assertSee('My private request')
             ->assertDontSee('Other private request')
             ->assertDontSee('System Administration');
@@ -397,6 +413,14 @@ class DashboardDbacIntegrationTest extends TestCase
                     ? [1]
                     : []
             );
+        $officerAuthority->shouldReceive('authorizedScopeTuplesFor')
+            ->andReturn([]);
+        $officerAuthority->shouldReceive('legacyAuthorizedDepartmentIdsFor')
+            ->andReturnUsing(fn (User $actor, Role $role): array => in_array(
+                $role->role_name,
+                ['HR Officer', 'Finance Officer', 'IT Officer'],
+                true
+            ) ? [1] : []);
         $this->app->instance(
             OfficerActingAuthorityResolver::class,
             $officerAuthority

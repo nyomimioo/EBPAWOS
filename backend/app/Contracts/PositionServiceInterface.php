@@ -4,6 +4,7 @@ namespace App\Contracts;
 
 use App\Models\Position;
 use App\Models\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
 interface PositionServiceInterface
@@ -13,6 +14,13 @@ interface PositionServiceInterface
         ?int $departmentId = null,
         ?bool $isActive = null
     ): Collection;
+
+    public function paginatePositions(
+        string $search = '',
+        ?int $departmentId = null,
+        ?bool $isActive = null,
+        int $perPage = 10
+    ): LengthAwarePaginator;
 
     public function createPosition(
         array $data,

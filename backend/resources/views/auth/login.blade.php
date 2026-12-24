@@ -6,8 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Sign In | EBPAWOS</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/ebpawos-logo.png') }}">
 
     <script src="https://cdn.tailwindcss.com"></script>
+    @if(config('services.recaptcha.site_key'))
+    <script src="https://www.google.com/recaptcha/api.js?render={{ rawurlencode(config('services.recaptcha.site_key')) }}" async defer></script>
+    @endif
 
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
@@ -28,15 +32,38 @@
         input:focus {
             outline: none;
         }
+
+        @media (min-width: 1024px) and (max-height: 560px) {
+            body.login-body {
+                height: auto !important;
+                overflow-y: auto !important;
+            }
+
+            .login-layout {
+                display: block !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+
+            .login-layout > section {
+                display: none !important;
+            }
+
+            .login-main {
+                width: 100% !important;
+                height: auto !important;
+                min-height: 100vh !important;
+            }
+        }
     </style>
 </head>
 
-<body class="min-h-screen bg-[#F5F7FA] text-slate-800 antialiased">
+<body class="login-body min-h-screen bg-[#F5F7FA] text-slate-800 antialiased lg:h-screen lg:overflow-hidden">
 
-    <div class="min-h-screen flex flex-col lg:flex-row">
+    <div class="login-layout min-h-screen flex flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
 
         <!-- Left Branding Panel -->
-        <section class="hidden lg:flex lg:w-1/2 xl:w-[52%] auth-background text-white flex-col justify-between p-12 xl:p-16 relative overflow-hidden">
+        <section class="hidden lg:flex lg:h-full lg:min-h-0 lg:w-1/2 xl:w-[52%] auth-background text-white flex-col justify-between p-8 xl:p-10 relative overflow-hidden">
 
             <!-- Decorative Background -->
             <div class="absolute -top-32 -right-32 w-96 h-96 rounded-full border border-white/10"></div>
@@ -45,17 +72,7 @@
 
             <!-- Brand -->
             <div class="relative z-10 flex items-center gap-3.5">
-
-                <div class="w-12 h-12 rounded-xl bg-white flex items-center justify-center shadow-lg">
-                    <svg class="w-7 h-7 text-[#142D4E]"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2.3"
-                        viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round"
-                            d="M4 6h16M4 12h10M4 18h7" />
-                    </svg>
-                </div>
+                <x-brand-logo :size="56" />
 
                 <div>
                     <h1 class="text-xl font-bold tracking-wide">
@@ -70,7 +87,7 @@
             </div>
 
             <!-- Main Branding Content -->
-            <div class="relative z-10 my-auto max-w-xl py-16">
+            <div class="relative z-10 my-auto max-w-xl">
 
                 <span class="inline-flex items-center gap-2 text-xs font-semibold tracking-wider uppercase text-blue-100 mb-6">
                     <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -82,24 +99,24 @@
                     <span class="text-blue-200">Together.</span>
                 </h2>
 
-                <p class="text-sm xl:text-base text-blue-100/90 mt-6 leading-8 max-w-lg">
+                <p class="text-sm xl:text-base text-blue-100/90 mt-6 leading-7 max-w-lg">
                     One connected workspace for employee requests,
                     reviews, and approvals. Bring every process
                     together and keep your organization moving.
                 </p>
 
                 <!-- Workflow Illustration -->
-                <div class="mt-12 bg-white/10 border border-white/15 rounded-2xl p-6 shadow-xl backdrop-blur-sm">
+                <div class="mt-8 bg-white/10 border border-white/15 rounded-2xl p-5 xl:p-6 shadow-xl backdrop-blur-sm">
 
-                    <p class="text-xs font-semibold text-blue-100 uppercase tracking-wider mb-6">
+                    <p class="text-xs font-semibold text-blue-100 uppercase tracking-wider mb-4">
                         A Simpler Way to Get Things Done
                     </p>
 
                     <div class="flex items-center justify-between gap-3">
 
                         <!-- Submit -->
-                        <div class="bg-white rounded-xl py-5 px-2 flex-1 flex flex-col items-center shadow-sm">
-                            <span class="w-9 h-9 rounded-full bg-blue-100 text-[#142D4E] flex items-center justify-center mb-3">
+                        <div class="bg-white rounded-xl py-4 px-2 flex-1 flex flex-col items-center shadow-sm">
+                            <span class="w-9 h-9 rounded-full bg-blue-100 text-[#142D4E] flex items-center justify-center mb-2">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
                                     viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -119,8 +136,8 @@
                         </svg>
 
                         <!-- Review -->
-                        <div class="bg-white rounded-xl py-5 px-2 flex-1 flex flex-col items-center shadow-sm">
-                            <span class="w-9 h-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mb-3">
+                        <div class="bg-white rounded-xl py-4 px-2 flex-1 flex flex-col items-center shadow-sm">
+                            <span class="w-9 h-9 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mb-2">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
                                     viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -140,8 +157,8 @@
                         </svg>
 
                         <!-- Approve -->
-                        <div class="bg-white rounded-xl py-5 px-2 flex-1 flex flex-col items-center shadow-sm">
-                            <span class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-3">
+                        <div class="bg-white rounded-xl py-4 px-2 flex-1 flex flex-col items-center shadow-sm">
+                            <span class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2"
                                     viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -167,23 +184,13 @@
 
 
         <!-- Right Login Panel -->
-        <main class="w-full lg:w-1/2 xl:w-[48%] min-h-screen flex flex-col items-center justify-center px-5 py-10 sm:px-10 lg:px-12">
+        <main class="login-main w-full lg:w-1/2 xl:w-[48%] min-h-screen lg:h-full lg:min-h-0 flex flex-col items-center justify-center px-5 py-6 sm:px-10 lg:px-12 lg:py-4">
 
             <div class="w-full max-w-md">
 
                 <!-- Mobile Brand -->
-                <div class="lg:hidden flex items-center gap-3 mb-10">
-
-                    <div class="w-11 h-11 rounded-xl bg-[#142D4E] flex items-center justify-center shadow-sm">
-                        <svg class="w-6 h-6 text-white"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2.3"
-                            viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M4 6h16M4 12h10M4 18h7" />
-                        </svg>
-                    </div>
+                <div class="lg:hidden flex items-center gap-3 mb-6">
+                    <x-brand-logo :size="52" />
 
                     <div>
                         <h1 class="text-lg font-bold text-[#142D4E] tracking-wide">
@@ -199,34 +206,41 @@
 
 
                 <!-- Login Card -->
-                <div class="bg-white rounded-2xl border border-slate-200 shadow-lg shadow-slate-200/50 p-7 sm:p-10">
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-lg shadow-slate-200/50 p-6">
 
                     <!-- Heading -->
-                    <div class="mb-8">
+                    <div class="mb-4">
 
-                        <p class="text-xs font-semibold uppercase tracking-[0.15em] text-[#142D4E] mb-3">
-                            Welcome to EBPAWOS
-                        </p>
-
-                        <h2 class="text-3xl font-bold text-slate-900 tracking-tight">
+                        <h2 class="text-2xl font-bold text-slate-900 tracking-tight">
                             Welcome Back
                         </h2>
 
-                        <p class="text-sm text-slate-500 mt-3 leading-6">
+                        <p class="text-sm text-slate-500 mt-2 leading-6">
                             Sign in with your company email to access your workspace.
                         </p>
 
                     </div>
 
+                    @if(session('success'))
+                    <div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
+                        {{ session('success') }}
+                    </div>
+                    @endif
 
                     <!-- Login Form -->
-                    <form action="{{ route('login.store') }}" method="POST" class="space-y-6">
+                    <form
+                        id="login-form"
+                        action="{{ route('login.store') }}"
+                        method="POST"
+                        data-recaptcha-site-key="{{ config('services.recaptcha.site_key') }}"
+                        class="space-y-3">
                         @csrf
+                        <input type="hidden" name="g-recaptcha-response" id="g-recaptcha-response">
 
                         <!-- Company Email -->
                         <div>
 
-                            <label for="company_email" class="block text-sm font-semibold text-slate-700 mb-2">
+                            <label for="company_email" class="block text-sm font-semibold text-slate-700 mb-1">
                                 Company Email
                             </label>
 
@@ -239,7 +253,7 @@
                                 autocomplete="username"
                                 required
                                 autofocus
-                                class="w-full px-4 py-3.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:ring-4 focus:ring-[#142D4E]/10 focus:border-[#142D4E] transition duration-200">
+                                class="w-full px-4 py-3 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:ring-4 focus:ring-[#142D4E]/10 focus:border-[#142D4E] transition duration-200">
 
                             @error('company_email')
                             <p class="text-xs text-red-600 mt-2">
@@ -253,7 +267,7 @@
                         <!-- Password -->
                         <div>
 
-                            <label for="password" class="block text-sm font-semibold text-slate-700 mb-2">
+                            <label for="password" class="block text-sm font-semibold text-slate-700 mb-1">
                                 Password
                             </label>
 
@@ -266,7 +280,7 @@
                                     placeholder="Enter your password"
                                     autocomplete="current-password"
                                     required
-                                    class="w-full px-4 py-3.5 pr-12 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:ring-4 focus:ring-[#142D4E]/10 focus:border-[#142D4E] transition duration-200">
+                                    class="w-full px-4 py-3 pr-12 text-sm bg-white border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 focus:ring-4 focus:ring-[#142D4E]/10 focus:border-[#142D4E] transition duration-200">
 
                                 <button
                                     type="button"
@@ -305,12 +319,29 @@
                                 <input type="checkbox" class="w-3.5 h-3.5 rounded border-slate-300 text-[] focus:ring-blue-500/20">
                                 <span class="text-xs text-slate-600">Remember me</span>
                             </label>
-                            <a href="#" class="text-xs font-medium text-[#142D4E] hover:underline">Forgot Password?</a>
+                            <a href="{{ route('password.request') }}" class="text-xs font-medium text-[#142D4E] hover:underline">Forgot Password?</a>
                         </div>
+
+                        @if(config('services.recaptcha.site_key'))
+                        <p class="text-right text-xs text-slate-400">
+                            Protected by reCAPTCHA
+                        </p>
+                        @else
+                        <p class="text-xs text-red-600" role="alert">
+                            reCAPTCHA is not configured. Please contact the system administrator.
+                        </p>
+                        @endif
+
+                        @error('g-recaptcha-response')
+                        <p class="text-xs text-red-600" role="alert">{{ $message }}</p>
+                        @enderror
+                        <p id="recaptcha-error" class="text-xs text-red-600" role="alert" hidden></p>
+
                         <!-- Submit Button -->
                         <button
+                            id="login-submit"
                             type="submit"
-                            class="w-full min-h-[50px] bg-[#142D4E] hover:bg-[#0F223C] active:bg-[#0B1D32] text-white text-sm font-semibold rounded-lg shadow-md shadow-[#142D4E]/15 transition duration-200 focus:outline-none focus:ring-4 focus:ring-[#142D4E]/20">
+                            class="w-full min-h-[50px] bg-[#142D4E] hover:bg-[#0F223C] active:bg-[#0B1D32] text-white text-sm font-semibold rounded-lg shadow-md shadow-[#142D4E]/15 transition duration-200 focus:outline-none focus:ring-4 focus:ring-[#142D4E]/20 disabled:cursor-not-allowed disabled:opacity-70">
 
                             Sign In
 
@@ -320,7 +351,7 @@
 
 
                     <!-- Security Note -->
-                    <div class="mt-8 pt-6 border-t border-slate-100 flex items-start justify-center gap-2.5 text-xs text-slate-500">
+                    <div class="mt-4 pt-3 border-t border-slate-100 flex items-start justify-center gap-2.5 text-xs text-slate-500">
 
                         <svg class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"
                             fill="none"
@@ -341,7 +372,7 @@
 
 
                 <!-- Footer -->
-                <footer class="text-center mt-8">
+                <footer class="text-center mt-4">
 
                     <p class="text-xs text-slate-500">
                         &copy; {{ date('Y') }} EBPAWOS. All rights reserved.
@@ -384,6 +415,59 @@
                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                        </svg>`;
+            });
+        }
+    </script>
+
+    <script>
+        const loginForm = document.getElementById('login-form');
+        const recaptchaToken = document.getElementById('g-recaptcha-response');
+        const recaptchaError = document.getElementById('recaptcha-error');
+        const loginSubmit = document.getElementById('login-submit');
+        let recaptchaInProgress = false;
+
+        if (loginForm && recaptchaToken && recaptchaError && loginSubmit) {
+            loginForm.addEventListener('submit', (event) => {
+                if (loginForm.dataset.recaptchaVerified === 'true') {
+                    delete loginForm.dataset.recaptchaVerified;
+                    return;
+                }
+
+                event.preventDefault();
+
+                if (recaptchaInProgress) {
+                    return;
+                }
+
+                if (!window.grecaptcha) {
+                    recaptchaError.textContent = 'reCAPTCHA is not ready. Please try again.';
+                    recaptchaError.hidden = false;
+                    return;
+                }
+
+                recaptchaInProgress = true;
+                loginSubmit.disabled = true;
+                recaptchaError.hidden = true;
+
+                window.grecaptcha.ready(() => {
+                    window.grecaptcha.execute(loginForm.dataset.recaptchaSiteKey, {
+                        action: 'login',
+                    }).then((token) => {
+                        if (!token) {
+                            throw new Error('reCAPTCHA returned an empty token.');
+                        }
+
+                        recaptchaToken.value = token;
+                        loginForm.dataset.recaptchaVerified = 'true';
+                        loginForm.requestSubmit();
+                    }).catch((error) => {
+                        console.error('reCAPTCHA verification could not be completed.', error);
+                        recaptchaInProgress = false;
+                        loginSubmit.disabled = false;
+                        recaptchaError.textContent = 'Unable to verify reCAPTCHA. Please try again.';
+                        recaptchaError.hidden = false;
+                    });
+                });
             });
         }
     </script>

@@ -2,6 +2,7 @@
 
 namespace App\Support\Workflow;
 
+use App\Support\Database\MigrationSchemaRecoveryPlanner;
 use Closure;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -338,10 +339,15 @@ final class WorkflowMigration100Recovery
                 throw new RuntimeException("Migration 100 found missing column {$table}.{$name}.");
             }
 
-            $actualType = strtolower((string) $actual['type']);
-            $expectedType = $definition[$driver];
+            $actualType = (string) $actual['type'];
+            $expectedType = (string) $definition[$driver];
             if (
-                $actualType !== $expectedType
+                ! MigrationSchemaRecoveryPlanner::columnTypesMatch(
+                    $actualType,
+                    $expectedType,
+                    $driver,
+                    strtolower((string) ($definition['mysql'] ?? '')) === 'tinyint(1)'
+                )
                 || (bool) $actual['nullable'] !== $definition['nullable']
             ) {
                 throw new RuntimeException(

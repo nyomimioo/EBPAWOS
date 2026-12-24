@@ -218,14 +218,22 @@ class SelectedRoleAuthorizationTest extends TestCase
         $adminRole = $this->createRole($user, 'System Administrator');
         $heldRole = $this->createRole($user, 'Department Manager');
         $this->grant($adminRole, 'roles.update');
+        $this->grant($adminRole, 'roles.view');
         $newPermission = Permission::query()->create([
             'permission_name' => 'reports.export',
         ]);
         $this->createAuditLogsTable();
 
-        $this->actingAs($user)
-            ->withSession(['selected_role_id' => $adminRole->id])
-            ->put(route('roles.permissions.update', $heldRole), [
+        $adminSession = $this->actingAs($user)
+            ->withSession(['selected_role_id' => $adminRole->id]);
+
+        $adminSession
+            ->get(route('access-control.roles.edit', $heldRole))
+            ->assertOk()
+            ->assertSee('Role Access Details');
+
+        $adminSession
+            ->put(route('access-control.roles.update', $heldRole), [
                 'permissions' => [$newPermission->id],
             ])
             ->assertForbidden();
@@ -244,17 +252,35 @@ class SelectedRoleAuthorizationTest extends TestCase
             'is_active' => true,
         ]);
         $this->grant($adminRole, 'roles.update');
+        $this->grant($adminRole, 'roles.view');
         $permission = Permission::query()->create([
             'permission_name' => 'reports.export',
         ]);
+        $grantedPermission = Permission::query()->create([
+            'permission_name' => 'requests.view',
+        ]);
+        $targetRole->permissions()->attach($grantedPermission->id);
         $this->createAuditLogsTable();
 
-        $this->actingAs($user)
-            ->withSession(['selected_role_id' => $adminRole->id])
-            ->put(route('roles.permissions.update', $targetRole), [
+        $adminSession = $this->actingAs($user)
+            ->withSession(['selected_role_id' => $adminRole->id]);
+
+        $adminSession->get(route('access-control.index'))
+            ->assertOk()
+            ->assertSee('Access Control')
+        ->assertSee('Role Access Details');
+
+        $adminSession->get(route('access-control.roles.edit', $targetRole))
+            ->assertOk()
+        ->assertSee('requests.view')
+        ->assertDontSee('reports.export')
+        ->assertDontSee('Save Permissions');
+
+        $adminSession
+            ->put(route('access-control.roles.update', $targetRole), [
                 'permissions' => [$permission->id],
             ])
-            ->assertRedirect(route('roles.permissions.edit', $targetRole));
+            ->assertRedirect(route('access-control.roles.edit', $targetRole));
 
         $this->assertTrue(
             $targetRole->permissions()->whereKey($permission->id)->exists()

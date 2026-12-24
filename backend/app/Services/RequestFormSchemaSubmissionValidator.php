@@ -2,15 +2,18 @@
 
 namespace App\Services;
 
-use App\Models\RequestFormField;
+use App\Models\Position;
 use App\Models\Request as EmployeeRequest;
+use App\Models\RequestFormField;
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
+use App\Models\User;
 use App\Support\RequestForms\ComputedFieldCalculatorRegistry;
+use App\Support\RequestForms\RequestFormDynamicOptionSource;
 use App\Support\RequestForms\RequestFormFieldTypes;
 use Closure;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -73,7 +76,7 @@ class RequestFormSchemaSubmissionValidator
             ->pluck('field_key')
             ->all();
 
-        return $version->fields->every(function (RequestFormField $field) use ($dateInputFieldKeys): bool {
+        return $version->fields->every(function (RequestFormField $field) use ($dateInputFieldKeys, $version): bool {
             if (
                 ! in_array($field->field_type, RequestFormFieldTypes::values(), true)
                 || ! in_array($field->source, ['INPUT', 'COMPUTED'], true)
@@ -90,6 +93,27 @@ class RequestFormSchemaSubmissionValidator
                     );
             }
 
+            $configuration = $field->validation_config ?? [];
+            if (RequestFormDynamicOptionSource::hasConfiguration($configuration)) {
+                if ($field->options->isNotEmpty()) {
+                    return false;
+                }
+                if (RequestFormDynamicOptionSource::isDepartmentField($field)) {
+                    return true;
+                }
+                if (! RequestFormDynamicOptionSource::isDepartmentPositionField($field)) {
+                    return false;
+                }
+
+                $parentField = $version->fields->firstWhere(
+                    'field_key',
+                    RequestFormDynamicOptionSource::POSITION_PARENT_FIELD
+                );
+
+                return $parentField
+                    && RequestFormDynamicOptionSource::isDepartmentField($parentField);
+            }
+
             return $field->source !== 'INPUT'
                 || ! in_array($field->field_type, ['select', 'radio'], true)
                 || $field->options->contains(
@@ -98,8 +122,11 @@ class RequestFormSchemaSubmissionValidator
         });
     }
 
-    public function rulesFor(RequestFormSchemaVersion $version): array
-    {
+    public function rulesFor(
+        RequestFormSchemaVersion $version,
+        ?User $requester = null,
+        array $requestData = []
+    ): array {
         if (! $this->isUsable($version)) {
             return ['request_data' => ['required', 'array']];
         }
@@ -114,7 +141,12 @@ class RequestFormSchemaSubmissionValidator
 
         foreach ($fields as $key => $field) {
             $presence = $field->is_required ? 'required' : 'nullable';
-            $rules["request_data.$key"] = $this->rulesForField($field, $presence);
+            $rules["request_data.$key"] = $this->rulesForField(
+                $field,
+                $presence,
+                $requester,
+                $requestData
+            );
         }
 
         return $rules;
@@ -122,10 +154,49 @@ class RequestFormSchemaSubmissionValidator
 
     public function rulesForField(
         RequestFormField $field,
-        ?string $presence = null
+        ?string $presence = null,
+        ?User $requester = null,
+        array $requestData = []
     ): array {
         $presence ??= $field->is_required ? 'required' : 'nullable';
         $config = $field->validation_config ?? [];
+
+        if (RequestFormDynamicOptionSource::isDepartmentField($field)) {
+            $rules = [
+                $presence,
+                'integer',
+                Rule::exists('departments', 'id')->where('is_active', true),
+            ];
+            if ($requester?->department_id !== null) {
+                $rules[] = Rule::notIn([(int) $requester->department_id]);
+            }
+
+            return $rules;
+        }
+
+        if (RequestFormDynamicOptionSource::isDepartmentPositionField($field)) {
+            $positionExists = Rule::exists('positions', 'id')
+                ->where('is_active', true);
+            if (array_key_exists(
+                RequestFormDynamicOptionSource::POSITION_PARENT_FIELD,
+                $requestData
+            )) {
+                $departmentId = filter_var(
+                    $requestData[RequestFormDynamicOptionSource::POSITION_PARENT_FIELD],
+                    FILTER_VALIDATE_INT
+                );
+                $positionExists->where(
+                    'department_id',
+                    $departmentId === false ? -1 : $departmentId
+                );
+            }
+
+            return [
+                $presence,
+                'integer',
+                $positionExists,
+            ];
+        }
 
         return match ($field->field_type) {
             'text', 'textarea' => array_merge(
@@ -191,9 +262,51 @@ class RequestFormSchemaSubmissionValidator
         }
     }
 
-    public function validateRequestData(
+    public function addDynamicOptionErrors(
+        ValidatorContract $validator,
         RequestFormSchemaVersion $version,
         mixed $requestData
+    ): void {
+        if (! is_array($requestData)) {
+            return;
+        }
+
+        foreach ($this->inputFields($version) as $key => $field) {
+            if (! RequestFormDynamicOptionSource::isDepartmentPositionField($field)) {
+                continue;
+            }
+
+            $positionId = filter_var($requestData[$key] ?? null, FILTER_VALIDATE_INT);
+            if ($positionId === false || $positionId === null) {
+                continue;
+            }
+
+            $departmentId = filter_var(
+                $requestData[RequestFormDynamicOptionSource::POSITION_PARENT_FIELD] ?? null,
+                FILTER_VALIDATE_INT
+            );
+            $belongsToSubmittedDepartment = $departmentId !== false
+                && $departmentId !== null
+                && Position::query()
+                    ->whereKey($positionId)
+                    ->where('department_id', $departmentId)
+                    ->where('is_active', true)
+                    ->whereHas('department', fn ($query) => $query->where('is_active', true))
+                    ->exists();
+
+            if (! $belongsToSubmittedDepartment) {
+                $validator->errors()->add(
+                    "request_data.$key",
+                    'Select an active position that belongs to the selected department.'
+                );
+            }
+        }
+    }
+
+    public function validateRequestData(
+        RequestFormSchemaVersion $version,
+        mixed $requestData,
+        ?User $requester = null
     ): array {
         if (! $this->isUsable($version)) {
             throw ValidationException::withMessages([
@@ -203,9 +316,14 @@ class RequestFormSchemaSubmissionValidator
 
         $validator = Validator::make(
             ['request_data' => $requestData],
-            $this->rulesFor($version)
+            $this->rulesFor($version, $requester, is_array($requestData) ? $requestData : [])
         );
         $validator->after(fn (ValidatorContract $validator) => $this->addUnexpectedFieldErrors(
+            $validator,
+            $version,
+            $requestData
+        ));
+        $validator->after(fn (ValidatorContract $validator) => $this->addDynamicOptionErrors(
             $validator,
             $version,
             $requestData

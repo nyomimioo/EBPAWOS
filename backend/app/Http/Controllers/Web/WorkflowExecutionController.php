@@ -6,9 +6,11 @@ use App\Filters\FilterInput;
 use App\Filters\TaskFilter;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\WorkflowTaskActionRequest;
+use App\Models\Request as EmployeeRequest;
+use App\Models\Role;
 use App\Models\Task;
-use App\Services\WorkflowExecutionService;
 use App\Services\SelectedRoleContext;
+use App\Services\WorkflowExecutionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -106,6 +108,29 @@ class WorkflowExecutionController extends Controller
     public function returnForCorrection(WorkflowTaskActionRequest $request, Task $task): RedirectResponse
     {
         return $this->act($request, $task, 'RETURN');
+    }
+
+    public function recoverLeaveApprovalSequence(
+        Request $request,
+        EmployeeRequest $employeeRequest
+    ): RedirectResponse {
+        $role = $this->selectedRoleContext->currentRole($request->user(), $request);
+        abort_unless($role instanceof Role, 403);
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $this->workflowExecutionService->recoverPendingLeaveRequest(
+            (int) $employeeRequest->id,
+            $validated['reason'],
+            $request->user(),
+            $role,
+            (string) $request->ip()
+        );
+
+        return redirect()
+            ->route('requests.show', $employeeRequest)
+            ->with('success', 'The approval sequence recovery was recorded and the Manager task was created.');
     }
 
     private function act(

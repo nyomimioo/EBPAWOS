@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\RequestFormSchemaVersion;
 use App\Models\RequestType;
 use App\Models\User;
+use App\Services\RequestFormSchemaService;
+use App\Services\RequestFormSchemaSubmissionValidator;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
 use Tests\Concerns\CreatesSystemMessageFixtures;
 use Tests\TestCase;
@@ -139,6 +141,138 @@ class RequestFormSchemaManagementTest extends TestCase
             ->assertSessionHasErrors('options');
 
         $this->assertSame(0, $version->fields()->count());
+    }
+
+    public function test_department_dropdown_persists_canonical_dynamic_source_without_static_options(): void
+    {
+        $requestType = $this->createRequestType('Department Change');
+        $version = $this->createDraft($requestType);
+
+        $this->get(route('request-types.form-schemas.fields.create', [$requestType, $version]))
+            ->assertOk()
+            ->assertSee('Data Source')
+            ->assertSee('Departments');
+
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'requested_department_id',
+            'label' => 'Requested Department',
+            'field_type' => 'select',
+            'is_required' => '1',
+            'is_conditionable' => '0',
+            'validation_config' => ['data_source' => 'departments'],
+        ]))->assertRedirect();
+
+        $field = $version->fields()
+            ->where('field_key', 'requested_department_id')
+            ->with('options')
+            ->firstOrFail();
+        $expectedConfiguration = [
+            'data_source' => 'departments',
+            'option_value' => 'id',
+            'option_label' => 'department_name',
+        ];
+
+        $this->assertSame($expectedConfiguration, $field->validation_config);
+        $this->assertTrue($field->is_required);
+        $this->assertFalse($field->is_conditionable);
+        $this->assertCount(0, $field->options);
+
+        $this->post(route('request-types.form-schemas.publish', [$requestType, $version]))
+            ->assertRedirect();
+        $this->assertSame(
+            $expectedConfiguration,
+            $field->fresh()->validation_config
+        );
+
+        $nextDraft = $this->createDraft($requestType);
+        $clonedField = $nextDraft->fields()
+            ->where('field_key', 'requested_department_id')
+            ->with('options')
+            ->firstOrFail();
+
+        $this->assertSame($expectedConfiguration, $clonedField->validation_config);
+        $this->assertCount(0, $clonedField->options);
+        $this->assertSame('PUBLISHED', $version->fresh()->status);
+    }
+
+    public function test_dynamic_department_dropdown_rejects_manual_options_and_invalid_mappings(): void
+    {
+        $requestType = $this->createRequestType('Department Change');
+        $version = $this->createDraft($requestType);
+
+        $this->from(route('request-types.form-schemas.fields.create', [$requestType, $version]))
+            ->post(route('request-types.form-schemas.fields.store', [$requestType, $version]), $this->fieldData([
+                'field_key' => 'requested_department_id',
+                'label' => 'Requested Department',
+                'field_type' => 'select',
+                'validation_config' => [
+                    'data_source' => 'departments',
+                    'option_value' => 'department_name',
+                ],
+            ]))
+            ->assertSessionHasErrors('validation_config.option_value');
+
+        $this->from(route('request-types.form-schemas.fields.create', [$requestType, $version]))
+            ->post(route('request-types.form-schemas.fields.store', [$requestType, $version]), $this->fieldData([
+                'field_key' => 'requested_department_id',
+                'label' => 'Requested Department',
+                'field_type' => 'select',
+                'validation_config' => ['data_source' => 'departments'],
+                'options' => [['value' => '1', 'label' => 'Forged Department']],
+            ]))
+            ->assertSessionHasErrors('validation_config.data_source');
+
+        $this->assertSame(0, $version->fields()->count());
+    }
+
+    public function test_department_position_dropdown_stores_parent_mapping_and_requires_department_field(): void
+    {
+        $requestType = $this->createRequestType('Department Change');
+        $version = $this->createDraft($requestType);
+
+        $this->get(route('request-types.form-schemas.fields.create', [$requestType, $version]))
+            ->assertOk()
+            ->assertSee('Department Positions');
+
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'requested_position_id',
+            'label' => 'Requested Position',
+            'field_type' => 'select',
+            'validation_config' => ['data_source' => 'department_positions'],
+        ]))->assertRedirect();
+
+        $positionField = $version->fields()
+            ->where('field_key', 'requested_position_id')
+            ->with('options')
+            ->firstOrFail();
+        $this->assertSame([
+            'data_source' => 'department_positions',
+            'parent_field' => 'requested_department_id',
+            'option_value' => 'id',
+            'option_label' => 'position_name',
+        ], $positionField->validation_config);
+        $this->assertCount(0, $positionField->options);
+        $this->assertFalse(
+            app(RequestFormSchemaSubmissionValidator::class)->isUsable(
+                $version->fresh('fields.options')
+            )
+        );
+
+        $this->postField($requestType, $version, $this->fieldData([
+            'field_key' => 'requested_department_id',
+            'label' => 'Requested Department',
+            'field_type' => 'select',
+            'validation_config' => ['data_source' => 'departments'],
+        ]))->assertRedirect();
+
+        $this->assertTrue(
+            app(RequestFormSchemaSubmissionValidator::class)->isUsable(
+                $version->fresh('fields.options')
+            )
+        );
+        $this->post(route('request-types.form-schemas.publish', [$requestType, $version]))
+            ->assertRedirect();
+        $this->assertSame('PUBLISHED', $version->fresh()->status);
     }
 
     public function test_dropdown_and_radio_options_persist_and_schema_can_be_published(): void
@@ -275,7 +409,7 @@ class RequestFormSchemaManagementTest extends TestCase
         foreach (['NAN', 'INF', '-INF', '1e999', '9999999999999999'] as $index => $value) {
             $this->from(route('request-types.form-schemas.fields.create', [$requestType, $version]))
                 ->post(route('request-types.form-schemas.fields.store', [$requestType, $version]), $this->fieldData([
-                    'field_key' => 'invalid_numeric_' . $index,
+                    'field_key' => 'invalid_numeric_'.$index,
                     'field_type' => 'decimal',
                     'validation_config' => ['minimum' => $value],
                 ]))
@@ -403,7 +537,7 @@ class RequestFormSchemaManagementTest extends TestCase
             WHEN NEW.action = 'REQUEST_FORM_SCHEMA_PUBLISHED'
             BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END");
 
-        $this->assertDatabaseFailure(fn () => app(\App\Services\RequestFormSchemaService::class)
+        $this->assertDatabaseFailure(fn () => app(RequestFormSchemaService::class)
             ->publish($version, $this->administrator, '127.0.0.1'));
 
         $version->refresh();
@@ -429,7 +563,7 @@ class RequestFormSchemaManagementTest extends TestCase
             WHEN NEW.action = 'REQUEST_FORM_SCHEMA_DRAFT_CREATED'
             BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END");
 
-        $this->assertDatabaseFailure(fn () => app(\App\Services\RequestFormSchemaService::class)
+        $this->assertDatabaseFailure(fn () => app(RequestFormSchemaService::class)
             ->createDraft($requestType, $this->administrator, '127.0.0.1'));
 
         $schema = $requestType->formSchema()->firstOrFail();
@@ -477,7 +611,7 @@ class RequestFormSchemaManagementTest extends TestCase
         $publishedOption = $publishedField->options()->firstOrFail();
         $draftVersion = $this->createDraft($requestType);
         $draftField = $draftVersion->fields()->firstOrFail();
-        $service = app(\App\Services\RequestFormSchemaService::class);
+        $service = app(RequestFormSchemaService::class);
 
         $this->assertRuntimeFailure(fn () => $publishedField->update(['label' => 'Mutated']));
         $this->assertRuntimeFailure(fn () => $publishedField->delete());
@@ -691,12 +825,12 @@ class RequestFormSchemaManagementTest extends TestCase
     private function makeUser(array $permissionNames): User
     {
         $roleId = DB::table('roles')->insertGetId([
-            'role_name' => 'System Administrator ' . uniqid(),
+            'role_name' => 'System Administrator '.uniqid(),
             'is_active' => true,
         ]);
         $userId = DB::table('users')->insertGetId([
             'name' => 'Schema Admin',
-            'company_email' => 'schema-admin-' . uniqid() . '@example.test',
+            'company_email' => 'schema-admin-'.uniqid().'@example.test',
             'password' => bcrypt('test-password'),
         ]);
         DB::table('role_user')->insert([

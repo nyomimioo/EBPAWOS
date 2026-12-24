@@ -175,8 +175,7 @@ class ReportsDbacIntegrationTest extends TestCase
     {
         $managerEligibility = \Mockery::mock(WorkflowStepAssigneeEligibility::class);
         $managerEligibility->shouldReceive('authorizedDepartmentIdsFor')
-            ->andReturnUsing(fn (User $actor, Role $role): array =>
-                $role->role_name === 'Department Manager' ? [1] : []
+            ->andReturnUsing(fn (User $actor, Role $role): array => $role->role_name === 'Department Manager' ? [1] : []
             );
         $this->app->instance(
             WorkflowStepAssigneeEligibility::class,
@@ -185,8 +184,7 @@ class ReportsDbacIntegrationTest extends TestCase
 
         $officerAuthority = \Mockery::mock(OfficerActingAuthorityResolver::class);
         $officerAuthority->shouldReceive('isOfficerRole')
-            ->andReturnUsing(fn (?Role $role): bool =>
-                $role !== null
+            ->andReturnUsing(fn (?Role $role): bool => $role !== null
                 && in_array(
                     $role->role_name,
                     ['HR Officer', 'Finance Officer', 'IT Officer'],
@@ -194,13 +192,20 @@ class ReportsDbacIntegrationTest extends TestCase
                 )
             );
         $officerAuthority->shouldReceive('authorizedDepartmentIdsFor')
-            ->andReturnUsing(fn (User $actor, Role $role): array =>
-                in_array(
-                    $role->role_name,
-                    ['HR Officer', 'Finance Officer', 'IT Officer'],
-                    true
-                ) ? [1] : []
+            ->andReturnUsing(fn (User $actor, Role $role): array => in_array(
+                $role->role_name,
+                ['HR Officer', 'Finance Officer', 'IT Officer'],
+                true
+            ) ? [1] : []
             );
+        $officerAuthority->shouldReceive('authorizedScopeTuplesFor')
+            ->andReturn([]);
+        $officerAuthority->shouldReceive('legacyAuthorizedDepartmentIdsFor')
+            ->andReturnUsing(fn (User $actor, Role $role): array => in_array(
+                $role->role_name,
+                ['HR Officer', 'Finance Officer', 'IT Officer'],
+                true
+            ) ? [1] : []);
         $this->app->instance(
             OfficerActingAuthorityResolver::class,
             $officerAuthority

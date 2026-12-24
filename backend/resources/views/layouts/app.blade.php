@@ -7,6 +7,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>@yield('title', 'EBPAWOS')</title>
+    <link rel="icon" type="image/png" href="{{ asset('images/ebpawos-logo.png') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
@@ -14,28 +15,40 @@
 <body class="min-h-screen bg-[#F5F7FA] font-sans text-slate-800 antialiased">
 
     @auth
+    @php
+        $registrationRole = app(\App\Services\SelectedRoleContext::class)
+            ->currentRole(auth()->user(), request());
+        $registrationAuthority = app(\App\Services\EmployeeRegistrationAuthority::class);
+        $canRegisterEmployees = $registrationAuthority->canRegister(auth()->user(), $registrationRole);
+        $canReviewEmployeeRegistrations = $registrationAuthority->canReview(auth()->user(), $registrationRole);
+    @endphp
 
-    <div class="flex min-h-screen flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
+    <div class="flex min-h-screen flex-col lg:flex-row">
 
         {{-- Sidebar --}}
-        <aside class="flex w-full shrink-0 flex-col bg-[#0F223C] text-slate-200 lg:h-screen lg:w-64 lg:overflow-hidden">
+        <aside class="app-sidebar flex w-full shrink-0 flex-col lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:overflow-hidden">
 
             {{-- Brand --}}
-            <div class="shrink-0 border-b border-white/10 px-5 py-4">
-                <h1 class="text-xl font-extrabold tracking-wide text-white">
-                    EBPAWOS
-                </h1>
-                <p class="mt-1 text-[11px] text-blue-200">
-                    Enterprise Workflow System
-                </p>
+            <div class="shrink-0 border-b border-slate-200 px-5 py-4">
+                <div class="flex items-center gap-3">
+                    <x-brand-logo :size="52" />
+                    <div>
+                        <h1 class="text-xl font-extrabold tracking-wide text-[#142D4E]">
+                            EBPAWOS
+                        </h1>
+                        <p class="mt-1 text-[11px] text-slate-500">
+                            Enterprise Workflow System
+                        </p>
+                    </div>
+                </div>
             </div>
 
             {{-- Navigation --}}
-            <nav class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3 text-sm">
+            <nav class="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3 text-xs">
 
                 {{-- Main Menu --}}
                 <details class="group" @if(request()->routeIs('dashboard')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
                         <span>Main Menu</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
@@ -54,9 +67,55 @@
                     </div>
                 </details>
 
+                @if(auth()->user()->hasSelectedRole('Department Manager'))
+                <details class="group" @if(request()->routeIs('department-hr-work-allocations.*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
+                        <span>My Department</span>
+                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="mt-1 space-y-1">
+                        @if(auth()->user()->hasPermission('officer-acting-assignments.manage'))
+                        <a href="{{ route('dashboard') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('dashboard') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1V10.5Z" />
+                            </svg>
+                            Department Overview
+                        </a>
+                        <a href="{{ route('department-hr-work-allocations.primary') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('department-hr-work-allocations.primary') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <x-sidebar-icon name="assignments" />
+                            Primary Officer Assignments
+                        </a>
+                        <a href="{{ route('department-hr-work-allocations.backups') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('department-hr-work-allocations.backups') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <x-sidebar-icon name="assignments" />
+                            Backup Officer Assignments
+                        </a>
+                        <a href="{{ route('department-hr-work-allocations.acting') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('department-hr-work-allocations.acting') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <x-sidebar-icon name="user-check" />
+                            Acting Officer Assignments
+                        </a>
+                        <a href="{{ route('department-hr-work-allocations.history') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('department-hr-work-allocations.history') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                            <x-sidebar-icon name="history" />
+                            Officer Assignment History
+                        </a>
+                        @else
+                        <p class="rounded-lg px-3 py-2.5 text-xs text-amber-200" aria-disabled="true">
+                            Officer assignment access is not enabled for this role.
+                        </p>
+                        @endif
+                    </div>
+                </details>
+                @endif
+
                 {{-- Organization --}}
-                <details class="group" @if(request()->routeIs('users.*', 'departments.*', 'positions.*')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
+                <details class="group" @if(request()->routeIs('users.*', 'departments.*', 'positions.*', 'department-manager-assignments.*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
                         <span>Organization</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
@@ -89,11 +148,18 @@
                                                     <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                                         <path stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm6 0a3 3 0 0 0 0-6m3 17v-2a4 4 0 0 0-3-3.87" />
                                                     </svg>
-                                                    Manager Assignments
+                                                    Department Manager Assignments
                                                 </a>
+                                                @elseif(auth()->user()->hasSelectedRole('System Administrator'))
+                                                <span class="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-blue-100/60" aria-disabled="true" title="Required permission: department-manager-assignments.view">
+                                                    <x-sidebar-icon name="assignments" />
+                                                    <span>Department Manager Assignments</span>
+                                                    <span class="text-[10px] uppercase tracking-wide">Permission required</span>
+                                                </span>
                                                 @endif
 
-                                                @if(auth()->user()->hasPermission('officer-acting-assignments.view'))
+                                                @if(auth()->user()->hasPermission('officer-acting-assignments.view')
+                                                    && !auth()->user()->hasSelectedRole('Department Manager'))
                                                 <a href="{{ route('officer-acting-assignments.index') }}"
                                                     class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('officer-acting-assignments.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                                                     <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -115,9 +181,98 @@
                     </div>
                 </details>
 
+                @if($canRegisterEmployees)
+                <details class="group" @if(request()->routeIs('employee-registrations.*') && !request()->routeIs('employee-registrations.review*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
+                        <span>Employee Registration</span>
+                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="mt-1 space-y-1">
+                        <a href="{{ route('employee-registrations.create') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90 transition hover:bg-white/10">
+                            <x-sidebar-icon name="user-plus" />
+                            Register Employee
+                        </a>
+                        <a href="{{ route('employee-registrations.index') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90 transition hover:bg-white/10">
+                            <x-sidebar-icon name="history" />
+                            Registration History
+                        </a>
+                    </div>
+                </details>
+                @endif
+
+                @if($canReviewEmployeeRegistrations)
+                <details class="group" @if(request()->routeIs('employee-registrations.review*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
+                        <span>Employee Registration Review</span>
+                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                            <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </summary>
+                    <div class="mt-1 space-y-1">
+                        <a href="{{ route('employee-registrations.review') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90 transition hover:bg-white/10">
+                            <x-sidebar-icon name="user-check" />
+                            Pending Registrations
+                        </a>
+                    </div>
+                </details>
+                @endif
+
+                @if(auth()->user()->hasSelectedRole('System Administrator'))
+                <details class="group" @if(request()->routeIs('employee-registration-settings.*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
+                        <span>Registration Settings</span>
+                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="mt-1 space-y-1">
+                        @if(auth()->user()->hasPermission('employee-registration-settings.manage'))
+                        <a href="{{ route('employee-registration-settings.index') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90 transition hover:bg-white/10">
+                            <x-sidebar-icon name="settings" />
+                            Assign Registration HR Officer
+                        </a>
+                        @else
+                        <span class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/60" aria-disabled="true">
+                            <x-sidebar-icon name="settings" />
+                            Assign Registration HR Officer
+                        </span>
+                        @endif
+                    </div>
+                </details>
+                @endif
+
+                @if(auth()->user()->hasSelectedRole('System Administrator'))
+                <details class="group" @if(request()->routeIs('officer-work-allocations.responsibilities')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between gap-1 rounded-lg px-2 py-2.5 text-[13px] font-bold uppercase tracking-tight text-blue-300 transition hover:bg-white/5">
+                        <span class="whitespace-nowrap">Responsibility Configuration</span>
+                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                        </svg>
+                    </summary>
+                    <div class="mt-1 space-y-1">
+                        @if(auth()->user()->hasPermission('officer-work-allocations.manage-non-hr'))
+                        <a href="{{ route('officer-work-allocations.responsibilities', ['focus' => 'request-types']) }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-blue-100/90 transition hover:bg-white/10">
+                            <x-sidebar-icon name="request-type" />
+                            Responsibility Configuration
+                        </a>
+                        @else
+                        <span class="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-blue-100/60" aria-disabled="true" title="Required permission: officer-work-allocations.manage-non-hr">
+                            <x-sidebar-icon name="request-type" />
+                            <span>Responsibility Configuration</span>
+                            <span class="text-[10px] uppercase tracking-wide">Permission required</span>
+                        </span>
+                        @endif
+                    </div>
+                </details>
+                @endif
+
                 {{-- Access Control --}}
-                <details class="group" @if(request()->routeIs('roles.permissions.*')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
+                <details class="group" @if(request()->routeIs('access-control.*', 'roles.permissions.*')) open @endif>
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
                         <span>Access Control</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
@@ -127,13 +282,13 @@
                     <div class="mt-1 space-y-1">
 
                         @if(auth()->user()->hasPermission('roles.view') || auth()->user()->hasPermission('permissions.view'))
-                        <a href="{{ route('roles.permissions.index') }}"
-                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('roles.permissions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
+                        <a href="{{ route('access-control.index') }}"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('access-control.*', 'roles.permissions.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
 
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4" />
                             </svg>
-                            Role &amp; Permission Management
+                            Access Control
                         </a>
                         @endif
 
@@ -142,7 +297,7 @@
 
                 {{-- Workflow --}}
                 <details class="group" @if(request()->routeIs('request-types.*', 'workflows.*', 'requests.*', 'tasks.*')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
                         <span>Workflow</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
@@ -170,7 +325,7 @@
                         </a>
                         @endif
 
-                        @if(auth()->user()->hasPermission('requests.view'))
+                        @if(auth()->user()->hasPermission('requests.view') && !auth()->user()->hasSelectedRole('System Administrator'))
                         <a href="{{ route('requests.index') }}"
                             class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('requests.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100/90 hover:bg-white/10' }}">
                             <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
@@ -194,7 +349,7 @@
 
                 {{-- Monitoring --}}
                 <details class="group" @if(request()->routeIs('reports.*', 'audit-logs.*', 'notifications.*')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
+                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[13px] font-bold uppercase tracking-wide text-blue-300 transition hover:bg-white/5">
                         <span>Monitoring</span>
                         <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
@@ -249,127 +404,99 @@
                         </a>
                         @endif
 
-                        @if(auth()->user()->hasPermission('system-messages.view'))
+                        <!-- @if(auth()->user()->hasPermission('system-messages.view'))
                         <a href="{{ route('system-messages.index') }}"
                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition {{ request()->routeIs('system-messages.*') ? 'bg-white/10 text-white font-semibold' : 'text-blue-100/90 hover:bg-white/5 hover:text-white' }}">
                             System Messages
                         </a>
-                        @endif
-                    </div>
-                </details>
-
-                {{-- Account --}}
-                <details class="group" @if(request()->routeIs('profile.*')) open @endif>
-                    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg px-3 py-2.5 text-[10px] font-bold uppercase tracking-widest text-blue-300 transition hover:bg-white/5">
-                        <span>Account</span>
-                        <svg class="h-4 w-4 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
-                        </svg>
-                    </summary>
-
-                    <div class="mt-1">
-                        <a href="{{ route('profile.edit') }}"
-                            class="flex items-center gap-3 rounded-lg px-3 py-2.5 transition
-                            {{ request()->routeIs('profile.*') ? 'bg-[#285CA3] font-semibold text-white' : 'text-blue-100 hover:bg-white/10' }}">
-                            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-8a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />
-                            </svg>
-                            My Profile
-                        </a>
+                        @endif -->
                     </div>
                 </details>
 
             </nav>
 
-            {{-- User Information and Logout --}}
-            <div class="shrink-0 border-t border-white/10 p-3">
-
-                <div class="mb-3 flex items-center gap-3">
-                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#285CA3] text-sm font-semibold text-white">
-                        {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
-                    </div>
-
-                    <div class="min-w-0">
-                        <p class="truncate text-sm font-semibold text-white">
-                            {{ auth()->user()->name }}
-                        </p>
-                        <p class="truncate text-[11px] text-blue-200">
-                            {{ auth()->user()->selectedRoleName() ?? auth()->user()->company_email }}
-                        </p>
-                    </div>
-                </div>
-
-                @if(auth()->user()->roles()->where('roles.is_active', true)->count() > 1)
-                <a href="{{ route('role-context.show') }}"
-                    class="mb-2 block rounded-lg px-3 py-2 text-sm text-blue-100 transition hover:bg-white/10 hover:text-white">
-                    Switch role
-                </a>
-                @endif
-
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button type="submit"
-                        class="w-full rounded-lg px-3 py-2 text-left text-sm text-blue-100 transition hover:bg-red-700/80 hover:text-white">
-                        <span class="inline-flex items-center gap-3">
-                            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17l5-5-5-5m5 5H9m4 5v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1" />
-                            </svg>
-                            Logout
-                        </span>
-                    </button>
-                </form>
-
-            </div>
-
         </aside>
 
         {{-- Main Area --}}
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
+        <div class="flex min-w-0 flex-1 flex-col">
 
             {{-- Top Header --}}
-            <header class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 shadow-sm sm:px-5">
+            <header class="sticky top-0 z-20 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 shadow-sm sm:px-5">
 
                 <div class="min-w-0">
                     <h2 class="truncate text-base font-bold text-[#142D4E]">
                         @yield('page-heading', 'Dashboard')
                     </h2>
 
-                    <p class="mt-0.5 hidden text-[11px] text-slate-500 sm:block">
+                    <p class="description-clamp mt-0.5 hidden text-[11px] text-slate-500 sm:block">
                         @yield('page-description', 'Enterprise Business Process Automation and Workflow Orchestration System')
                     </p>
                 </div>
 
                 <div class="flex shrink-0 items-center gap-2">
-                    @if(count($systemMessageLocales) > 1)
-                    <form method="POST" action="{{ route('locale.update') }}">
-                        @csrf
-                        <label class="sr-only" for="system-message-locale">Language</label>
-                        <select id="system-message-locale" name="locale" onchange="this.form.submit()"
-                            class="max-w-24 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700">
-                            @foreach($systemMessageLocales as $locale)
-                                <option value="{{ $locale }}" @selected($selectedSystemMessageLocale === $locale)>{{ $locale }}</option>
-                            @endforeach
-                        </select>
-                    </form>
-                    @endif
-                    <div class="hidden text-right sm:block">
-                        <p class="text-xs font-semibold text-slate-800">
-                            {{ auth()->user()->name }}
-                        </p>
-                        <p class="text-[11px] text-slate-500">
-                            {{ auth()->user()->company_email }}
-                        </p>
-                    </div>
+                    <details class="group relative">
+                        <summary aria-label="Open {{ auth()->user()->selectedRoleName() ?? 'account' }} menu"
+                            class="flex cursor-pointer list-none items-center gap-2 rounded-full p-1 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#285CA3]">
+                            <span class="hidden max-w-48 text-right sm:block">
+                                <span class="block truncate text-xs font-semibold text-slate-700">
+                                    {{ auth()->user()->selectedRoleName() ?? auth()->user()->name }}
+                                </span>
+                                <span class="block truncate text-[11px] text-slate-500">
+                                    {{ auth()->user()->company_email }}
+                                </span>
+                            </span>
+                            <span class="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8EFF8] text-sm font-bold text-[#142D4E]">
+                                {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
+                            </span>
+                            <svg class="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+                            </svg>
+                        </summary>
 
-                    <div class="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8EFF8] text-sm font-bold text-[#142D4E]">
-                        {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
-                    </div>
+                        <div class="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                            <div class="border-b border-slate-100 px-4 py-3">
+                                <p class="truncate text-sm font-semibold text-slate-800">{{ auth()->user()->name }}</p>
+                                <p class="truncate text-xs text-slate-500">{{ auth()->user()->selectedRoleName() ?? auth()->user()->company_email }}</p>
+                                @if(auth()->user()->selectedRoleName())
+                                <p class="mt-1 truncate text-[11px] text-slate-400">{{ auth()->user()->company_email }}</p>
+                                @endif
+                            </div>
+
+                            <a href="{{ route('profile.show') }}"
+                                class="flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 transition hover:bg-slate-50 {{ request()->routeIs('profile.*') ? 'font-semibold text-[#285CA3]' : '' }}">
+                                <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m8-8a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" />
+                                </svg>
+                                My Profile
+                            </a>
+
+                            @if(auth()->user()->roles()->where('roles.is_active', true)->count() > 1)
+                            <a href="{{ route('role-context.show') }}"
+                                class="flex items-center gap-3 px-4 py-2.5 text-sm text-slate-700 transition hover:bg-slate-50">
+                                <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 3l4 4-4 4M20 7H4m4 14-4-4 4-4m-4 4h16" />
+                                </svg>
+                                Switch role
+                            </a>
+                            @endif
+
+                            <form method="POST" action="{{ route('logout') }}" class="border-t border-slate-100">
+                                @csrf
+                                <button type="submit" class="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-red-600 transition hover:bg-red-50">
+                                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 17l5-5-5-5m5 5H9m4 5v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1" />
+                                    </svg>
+                                    Logout
+                                </button>
+                            </form>
+                        </div>
+                    </details>
                 </div>
 
             </header>
 
             {{-- Page Content --}}
-            <main class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5 lg:p-6">
+            <main class="flex-1 p-4 sm:p-5 lg:p-6">
 
                 <x-system-messages.flash />
 
@@ -381,6 +508,27 @@
 
     </div>
     @endauth
+
+    <dialog id="app-confirmation-dialog"
+        aria-labelledby="app-confirmation-title"
+        aria-describedby="app-confirmation-message"
+        class="w-[calc(100%-2rem)] max-w-lg rounded-xl border-0 bg-transparent p-0 shadow-2xl backdrop:bg-slate-950/50">
+        <div class="rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="app-confirmation-title" class="text-lg font-bold text-[#142D4E]">Confirm action</h2>
+            <p id="app-confirmation-message" class="mt-2 text-sm leading-6 text-slate-600"></p>
+            <div class="mt-6 flex justify-end gap-3">
+                <button id="app-confirmation-cancel" type="button"
+                    class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+                    Cancel
+                </button>
+                <button id="app-confirmation-continue" type="button"
+                    class="rounded-lg bg-[#142D4E] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
+                    Continue
+                </button>
+            </div>
+        </div>
+    </dialog>
+
     @stack('scripts')
 
 </body>

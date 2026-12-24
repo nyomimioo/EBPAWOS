@@ -134,7 +134,7 @@
                         </td>
 
                         <td class="whitespace-nowrap px-5 py-4">
-                            <div class="flex items-center gap-2">
+                            <x-table.actions :label="'Actions for '.$rule->rule_name">
                                 @if($version->status?->value_code === 'DRAFT')
                                 @can('workflows.update')
                                 <a href="{{ route('workflows.versions.rules.edit', [$workflow, $version, $rule]) }}"
@@ -149,7 +149,7 @@
                                     @if($rule->is_active)
                                     <form method="POST"
                                         action="{{ route('workflows.versions.rules.deactivate', [$workflow, $version, $rule]) }}"
-                                        onsubmit="return confirm('Deactivate this workflow rule? The rule will be retained for audit history.');">
+                                        data-confirm-message="{{ __('Deactivate this workflow rule? The rule will be retained for audit history.') }}">
                                         @csrf
                                         @method('PATCH')
                                         <button type="submit"
@@ -160,7 +160,7 @@
                                     @else
                                     <form method="POST"
                                         action="{{ route('workflows.versions.rules.reactivate', [$workflow, $version, $rule]) }}"
-                                        onsubmit="return confirm('Reactivate this workflow rule?');">
+                                        data-confirm-message="{{ __('Reactivate this workflow rule?') }}">
                                         @csrf
                                         @method('PATCH')
                                         <button type="submit"
@@ -173,7 +173,7 @@
                                 @else
                                     <span class="text-xs text-slate-400">Read only</span>
                                 @endif
-                            </div>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty

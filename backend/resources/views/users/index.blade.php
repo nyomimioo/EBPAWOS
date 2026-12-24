@@ -6,6 +6,12 @@
 
 @section('content')
 <div class="space-y-5">
+    @php
+        $selectedRole = app(\App\Services\SelectedRoleContext::class)
+            ->currentRole(auth()->user(), request());
+        $canRegisterEmployees = app(\App\Services\EmployeeRegistrationAuthority::class)
+            ->canRegister(auth()->user(), $selectedRole);
+    @endphp
 
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -18,20 +24,20 @@
     </div>
     @endif
 
-    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-            <h1 class="text-xl font-bold text-[#142D4E]">Users</h1>
-            <p class="mt-1 text-sm text-slate-500">View employee information, organizational assignments, and account statuses.</p>
-        </div>
-        @if(auth()->user()->hasPermission('users.register'))
-        <a href="{{ route('users.create') }}"
+    <div class="flex flex-col justify-end gap-4 sm:flex-row sm:items-center">
+        @if($canRegisterEmployees)
+        <a href="{{ route('employee-registrations.index') }}"
+            class="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-[#142D4E] transition hover:bg-slate-50">
+            Registration History
+        </a>
+        <a href="{{ route('employee-registrations.create') }}"
             class="inline-flex items-center justify-center rounded-lg bg-[#142D4E] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#285CA3]">
             Register Employee
         </a>
         @endif
     </div>
 
-    <x-filters.form action="{{ route('users.index') }}" class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+    <x-filters.form action="{{ route('users.index') }}" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-filters.search
             :value="$search"
             placeholder="Search employee number, name, or company email..." />
@@ -66,29 +72,11 @@
         <x-filters.date-range
             :from="$validated['date_from'] ?? ''"
             :to="$validated['date_to'] ?? ''" />
-        <x-filters.select
-            name="sort_by"
-            label="Sort By"
-            all-label="Default Sort"
-            :options="[
-                ['id' => 'employee_number', 'label' => 'Employee Number'],
-                ['id' => 'name', 'label' => 'Name'],
-                ['id' => 'company_email', 'label' => 'Company Email'],
-                ['id' => 'created_at', 'label' => 'Date Added'],
-            ]"
-            :value="$validated['sort_by'] ?? ''" />
-        <x-filters.select
-            name="sort_direction"
-            label="Direction"
-            all-label="Default Direction"
-            :options="[['id' => 'asc', 'label' => 'Ascending'], ['id' => 'desc', 'label' => 'Descending']]"
-            :value="$validated['sort_direction'] ?? ''" />
-        <x-filters.page-size :value="$validated['per_page'] ?? 15" />
         <div class="flex items-end gap-2">
             <x-filters.apply>Apply</x-filters.apply>
             <x-filters.reset
                 href="{{ route('users.index') }}"
-                :active="count($activeFilterLabels) > 0">Clear</x-filters.reset>
+                :active="true">Clear</x-filters.reset>
         </div>
     </x-filters.form>
     <x-filters.active :filters="$activeFilterLabels" />
@@ -211,10 +199,12 @@
                         </td>
 
                         <td class="px-5 py-4 text-center">
-                            <a href="{{ route('users.show', $user->id) }}"
-                                class="inline-flex items-center rounded-lg border border-[#285CA3] px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
-                                View Details
-                            </a>
+                            <x-table.actions :label="'Actions for '.$user->name">
+                                <a href="{{ route('users.show', $user->id) }}"
+                                    class="inline-flex items-center rounded-lg border border-[#285CA3] px-3 py-2 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                                    View Details
+                                </a>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty

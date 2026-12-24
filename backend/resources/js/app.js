@@ -1,4 +1,5 @@
 import './bootstrap';
+import './confirmation-dialog';
 
 const alertStyles = {
     success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -52,6 +53,73 @@ document.addEventListener('DOMContentLoaded', () => {
         const dismissButton = event.target.closest('[data-dismiss-alert]');
         dismissButton?.closest('[data-system-message]')?.remove();
     });
+
+    const closeRowActionMenus = (except = null) => {
+        document.querySelectorAll('[data-row-action-root]').forEach((root) => {
+            if (root === except) return;
+
+            const menu = root.querySelector('[data-row-action-menu]');
+            const toggle = root.querySelector('[data-row-action-toggle]');
+            if (!menu || !toggle) return;
+
+            menu.hidden = true;
+            menu.classList.add('hidden');
+            toggle.setAttribute('aria-expanded', 'false');
+        });
+    };
+
+    document.addEventListener('click', (event) => {
+        const toggle = event.target.closest('[data-row-action-toggle]');
+        if (toggle) {
+            const root = toggle.closest('[data-row-action-root]');
+            const menu = root?.querySelector('[data-row-action-menu]');
+            if (!root || !menu) return;
+
+            const wasOpen = !menu.hidden;
+            closeRowActionMenus();
+            if (wasOpen) return;
+
+            menu.hidden = false;
+            menu.classList.remove('hidden');
+            toggle.setAttribute('aria-expanded', 'true');
+
+            const toggleRect = toggle.getBoundingClientRect();
+            const menuRect = menu.getBoundingClientRect();
+            const margin = 8;
+            const left = Math.max(
+                margin,
+                Math.min(
+                    toggleRect.right - menuRect.width,
+                    window.innerWidth - menuRect.width - margin
+                )
+            );
+            const belowTop = toggleRect.bottom + 4;
+            const top = belowTop + menuRect.height <= window.innerHeight - margin
+                ? belowTop
+                : Math.max(margin, toggleRect.top - menuRect.height - 4);
+
+            menu.style.left = `${left}px`;
+            menu.style.top = `${top}px`;
+            return;
+        }
+
+        if (!event.target.closest('[data-row-action-root]')) {
+            closeRowActionMenus();
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+
+        const openRoot = document.querySelector(
+            '[data-row-action-menu]:not([hidden])'
+        )?.closest('[data-row-action-root]');
+        closeRowActionMenus();
+        openRoot?.querySelector('[data-row-action-toggle]')?.focus();
+    });
+
+    window.addEventListener('resize', () => closeRowActionMenus());
+    window.addEventListener('scroll', () => closeRowActionMenus(), true);
 
     const addressFields = [
         {

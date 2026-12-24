@@ -327,6 +327,11 @@ class WorkflowRuleConditionController extends Controller
                 ];
             }
 
+            $fields = $this->withLeaveRequesterRoleField(
+                $fields,
+                $workflow->requestType?->type_name
+            );
+
             return $fields;
         }
 
@@ -339,6 +344,35 @@ class WorkflowRuleConditionController extends Controller
             );
         }
         unset($field);
+
+        return $this->withLeaveRequesterRoleField(
+            $fields,
+            $workflow->requestType->type_name
+        );
+    }
+
+    private function withLeaveRequesterRoleField(array $fields, ?string $requestTypeName): array
+    {
+        if ($requestTypeName !== 'Leave Request') {
+            return $fields;
+        }
+
+        $fields['requester_role'] = [
+            'label' => 'Requester Role',
+            'type' => 'select',
+            'field_type' => 'select',
+            'operators' => ['EQUALS' => 'Equals'],
+            'operator_definitions' => [
+                'EQUALS' => ['label' => 'Equals', 'value_mode' => 'single'],
+            ],
+            'options' => [
+                ['value' => 'Employee/Requester', 'label' => 'Employee/Requester'],
+                ['value' => 'Department Manager', 'label' => 'Department Manager'],
+                ['value' => 'HR Officer', 'label' => 'HR Officer'],
+                ['value' => 'Finance Officer', 'label' => 'Finance Officer'],
+                ['value' => 'IT Officer', 'label' => 'IT Officer'],
+            ],
+        ];
 
         return $fields;
     }

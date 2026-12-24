@@ -127,6 +127,160 @@ class WorkflowApprovalRouteEvaluationTest extends TestCase
         $this->assertSame(1, (int) $route->id);
     }
 
+    public function test_leave_routes_use_submitter_role_and_inclusive_employee_duration_bands(): void
+    {
+        DB::table('request_types')->where('id', 1)->update(['type_name' => 'Leave Request']);
+        Schema::create('roles', function (Blueprint $table): void {
+            $table->increments('id');
+            $table->string('role_name');
+        });
+        DB::table('roles')->insert([
+            ['id' => 1, 'role_name' => 'Employee/Requester'],
+            ['id' => 2, 'role_name' => 'Department Manager'],
+            ['id' => 3, 'role_name' => 'HR Officer'],
+            ['id' => 4, 'role_name' => 'Finance Officer'],
+            ['id' => 5, 'role_name' => 'IT Officer'],
+            ['id' => 6, 'role_name' => 'Final Approver'],
+        ]);
+
+        foreach ([
+            ['start_date', 'date', 'INPUT', null, null],
+            ['end_date', 'date', 'INPUT', null, null],
+            [
+                'duration_days',
+                'integer',
+                'COMPUTED',
+                'date_duration_days',
+                json_encode(['start_field' => 'start_date', 'end_field' => 'end_date']),
+            ],
+        ] as [$key, $type, $source, $calculator, $configuration]) {
+            DB::table('request_form_fields')->insert([
+                'request_form_schema_version_id' => 1,
+                'field_key' => $key,
+                'label' => ucfirst(str_replace('_', ' ', $key)),
+                'field_type' => $type,
+                'sort_order' => 10,
+                'is_required' => true,
+                'is_conditionable' => true,
+                'source' => $source,
+                'calculator_key' => $calculator,
+                'validation_config' => $configuration,
+            ]);
+        }
+
+        $routes = [];
+        foreach ([
+            'employee-short' => ['Department Manager'],
+            'employee-long' => ['Department Manager', 'HR Officer'],
+            'manager-own' => ['Final Approver'],
+            'hr-own' => ['Final Approver'],
+            'finance-own' => ['Final Approver'],
+            'it-own' => ['Final Approver'],
+        ] as $routeKey => $stepRoles) {
+            $routeId = (int) DB::table('approval_routes')->insertGetId([
+                'workflow_version_id' => 1,
+                'route_key' => $routeKey,
+                'route_name' => $routeKey,
+                'is_default' => false,
+                'is_active' => true,
+            ]);
+            $routes[$routeKey] = $routeId;
+            foreach ($stepRoles as $index => $roleName) {
+                DB::table('workflow_steps')->insert([
+                    'workflow_version_id' => 1,
+                    'approval_route_id' => $routeId,
+                    'route_step_order' => $index + 1,
+                    'step_order' => 10 + $index,
+                    'step_name' => $roleName,
+                    'assignee_type' => 'ROLE',
+                    'assigned_role_id' => DB::table('roles')
+                        ->where('role_name', $roleName)
+                        ->value('id'),
+                ]);
+            }
+        }
+
+        $durationFieldId = DB::table('request_form_fields')
+            ->where('field_key', 'duration_days')
+            ->value('id');
+        foreach ([
+            [1, $routes['employee-short'], 'Employee/Requester', 'BETWEEN', '1', '3'],
+            [2, $routes['employee-long'], 'Employee/Requester', 'GREATER_THAN', '3', null],
+            [3, $routes['manager-own'], 'Department Manager', null, null, null],
+            [4, $routes['hr-own'], 'HR Officer', null, null, null],
+            [5, $routes['finance-own'], 'Finance Officer', null, null, null],
+            [6, $routes['it-own'], 'IT Officer', null, null, null],
+        ] as [$priority, $routeId, $roleName, $durationOperator, $durationFrom, $durationTo]) {
+            $ruleId = $this->createRule($priority, $routeId);
+            $groupId = $this->createGroup($ruleId, 1);
+            DB::table('workflow_rule_conditions')->insert([
+                'workflow_rule_id' => $ruleId,
+                'condition_group_id' => $groupId,
+                'request_form_field_id' => null,
+                'condition_order' => 1,
+                'field_key' => 'requester_role',
+                'operator' => 'EQUALS',
+                'condition_value' => $roleName,
+            ]);
+            if ($durationOperator !== null) {
+                DB::table('workflow_rule_conditions')->insert([
+                    'workflow_rule_id' => $ruleId,
+                    'condition_group_id' => $groupId,
+                    'request_form_field_id' => $durationFieldId,
+                    'condition_order' => 2,
+                    'field_key' => 'duration_days',
+                    'operator' => $durationOperator,
+                    'condition_value' => $durationFrom,
+                    'condition_value_to' => $durationTo,
+                ]);
+            }
+        }
+
+        $routeFor = function (int $roleId, int $durationDays): int {
+            $request = $this->request([
+                'start_date' => '2026-12-01',
+                'end_date' => date('Y-m-d', strtotime('2026-12-01 +'.($durationDays - 1).' days')),
+            ], $roleId);
+
+            $route = $this->evaluator()->resolveApprovalRoute(
+                $request,
+                $this->workflowVersion()
+            );
+
+            return (int) $route->id;
+        };
+
+        $this->assertSame($routes['employee-short'], $routeFor(1, 1));
+        $this->assertSame($routes['employee-short'], $routeFor(1, 3));
+        $this->assertSame($routes['employee-long'], $routeFor(1, 4));
+        $this->assertSame($routes['manager-own'], $routeFor(2, 1));
+        $this->assertSame($routes['hr-own'], $routeFor(3, 1));
+        $this->assertSame($routes['finance-own'], $routeFor(4, 1));
+        $this->assertSame($routes['it-own'], $routeFor(5, 1));
+        $routeRoles = fn (int $routeId): array => DB::table('workflow_steps as steps')
+            ->join('roles', 'roles.id', '=', 'steps.assigned_role_id')
+            ->where('steps.approval_route_id', $routeId)
+            ->orderBy('steps.route_step_order')
+            ->pluck('roles.role_name')
+            ->all();
+        $this->assertSame(['Department Manager'], $routeRoles($routes['employee-short']));
+        $this->assertSame(
+            ['Department Manager', 'HR Officer'],
+            $routeRoles($routes['employee-long'])
+        );
+        $this->assertSame(['Final Approver'], $routeRoles($routes['manager-own']));
+        $this->assertSame(['Final Approver'], $routeRoles($routes['hr-own']));
+        $this->assertSame(['Final Approver'], $routeRoles($routes['finance-own']));
+        $this->assertSame(['Final Approver'], $routeRoles($routes['it-own']));
+
+        $missingRoleRequest = $this->request([
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-01',
+        ]);
+        $this->expectException(\RuntimeException::class);
+        $this->evaluator()->resolveApprovalRoute($missingRoleRequest, $this->workflowVersion());
+    }
+
     public function test_operator_registry_covers_configured_form_field_types(): void
     {
         $registry = app(WorkflowConditionOperatorRegistry::class);
@@ -1505,11 +1659,12 @@ class WorkflowApprovalRouteEvaluationTest extends TestCase
         return \App\Models\WorkflowVersion::query()->findOrFail(1);
     }
 
-    private function request(array $data): EmployeeRequest
+    private function request(array $data, ?int $submittedRoleId = null): EmployeeRequest
     {
         $request = new EmployeeRequest();
         $request->request_type_id = 1;
         $request->request_form_schema_version_id = 1;
+        $request->submitted_role_id = $submittedRoleId;
         $request->request_data = $data;
         $request->save();
 
@@ -1705,6 +1860,7 @@ class WorkflowApprovalRouteEvaluationTest extends TestCase
             $table->increments('id');
             $table->unsignedInteger('request_type_id');
             $table->unsignedInteger('request_form_schema_version_id');
+            $table->unsignedInteger('submitted_role_id')->nullable();
             $table->text('request_data')->nullable();
             $table->timestamps();
         });

@@ -2,11 +2,11 @@
 
 @section('title', 'Register Employee | EBPAWOS')
 @section('page-heading', 'Register Employee')
-@section('page-description', 'Create an employee account and assign its organization position.')
+@section('page-description', 'Submit an employee registration for IT review and account activation.')
 
 @section('content')
 <div class="mx-auto max-w-3xl space-y-5">
-    <a href="{{ route('users.index') }}"
+    <a href="{{ route('employee-registrations.index') }}"
         class="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-[#285CA3]">
         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="m15 18-6-6 6-6" />
@@ -16,7 +16,7 @@
 
     <div>
         <h1 class="text-xl font-bold text-[#142D4E]">Register Employee</h1>
-        <p class="mt-1 text-sm text-slate-500">Enter the employee's initial information and organizational assignment.</p>
+        <p class="mt-1 text-sm text-slate-500">The employee account stays inactive until IT review and one-time email activation are complete.</p>
     </div>
 
     @if($errors->any())
@@ -39,11 +39,11 @@
             </div>
             <div>
                 <h2 class="font-semibold text-slate-800">Employee Information</h2>
-                <p class="mt-0.5 text-xs text-slate-500">All fields are required.</p>
+                <p class="mt-0.5 text-xs text-slate-500">Enter the personal email address where the activation invitation can be delivered.</p>
             </div>
         </div>
 
-        <form method="POST" action="{{ route('users.store') }}" class="space-y-5">
+        <form method="POST" action="{{ route('employee-registrations.store') }}" class="space-y-5">
             @csrf
 
             <div>
@@ -92,7 +92,7 @@
                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
                 <p id="position-status" class="mt-1 text-sm text-slate-500" aria-live="polite">
-                    Choose a department to load its active positions.
+                    Choose a department to load positions and their assigned roles. System Administrator is excluded.
                 </p>
                 <button id="position-retry" type="button" hidden
                     class="mt-2 text-sm font-semibold text-[#285CA3] underline hover:text-[#142D4E]">
@@ -103,8 +103,17 @@
                 </noscript>
             </div>
 
+            <div>
+                <label for="registration_notes" class="mb-1.5 block text-sm font-medium text-slate-700">Notes for IT review <span class="font-normal text-slate-400">(optional)</span></label>
+                <textarea id="registration_notes" name="registration_notes" rows="4" maxlength="2000"
+                    class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none transition focus:border-[#285CA3] focus:ring-2 focus:ring-blue-100">{{ old('registration_notes') }}</textarea>
+                @error('registration_notes')
+                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
+            </div>
+
             <div class="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
-                <a href="{{ route('users.index') }}"
+                <a href="{{ route('employee-registrations.index') }}"
                     class="rounded-lg border border-slate-300 px-5 py-2.5 text-center text-sm font-medium text-slate-600 transition hover:bg-slate-50">
                     Cancel
                 </a>
@@ -143,7 +152,7 @@ document.addEventListener('DOMContentLoaded', function () {
         retryButton.hidden = true;
         statusMessage.textContent = departmentId
             ? 'Loading active positions...'
-            : 'Choose a department to load its active positions.';
+            : 'Choose a department to load positions and their assigned roles. System Administrator is excluded.';
 
         if (!departmentId) return;
 
@@ -167,21 +176,23 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!Array.isArray(positions)) throw new Error('Invalid position response.');
 
             positionSelect.replaceChildren(new Option(
-                positions.length ? 'Select a position' : 'No active positions available',
+                positions.length ? 'Select a position' : 'No positions with assignable roles available',
                 ''
             ));
 
             positions.forEach(function (position) {
-                positionSelect.add(new Option(position.name, position.id));
+                const roles = Array.isArray(position.roles) ? position.roles.join(', ') : '';
+                const label = roles ? `${position.name} - ${roles}` : position.name;
+                positionSelect.add(new Option(label, position.id));
             });
 
             if (positions.length === 0) {
-                statusMessage.textContent = 'There are no active positions in this department.';
+                statusMessage.textContent = 'No active positions with assignable roles are available in this department.';
                 return;
             }
 
             positionSelect.disabled = false;
-            statusMessage.textContent = 'Select an active position in this department.';
+            statusMessage.textContent = 'The listed active roles will be assigned after IT approval and account activation.';
 
             if (restoreSelection && previouslySelectedPosition) {
                 const hasPreviousSelection = Array.from(positionSelect.options)

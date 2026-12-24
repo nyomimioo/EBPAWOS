@@ -61,7 +61,7 @@ class OfficerActingAssignmentController extends Controller
         }
 
         $officerRoles = Role::query()->where('is_active', true)
-            ->whereIn('role_name', ['HR Officer', 'Finance Officer', 'IT Officer'])
+            ->whereIn('role_name', ['Finance Officer', 'IT Officer'])
             ->orderBy('role_name')
             ->get();
         $officerRoleId = $request->filled('officer_role_id') ? (int) $request->integer('officer_role_id') : null;
@@ -104,7 +104,7 @@ class OfficerActingAssignmentController extends Controller
         }
 
         $roles = Role::query()->where('is_active', true)
-            ->whereIn('role_name', ['HR Officer', 'Finance Officer', 'IT Officer'])
+            ->whereIn('role_name', ['Finance Officer', 'IT Officer'])
             ->orderBy('role_name')
             ->get();
         $responsibilities = $department

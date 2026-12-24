@@ -13,7 +13,9 @@ use App\Models\WorkflowVersion;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class WorkflowService implements WorkflowServiceInterface
 {
@@ -36,6 +38,8 @@ class WorkflowService implements WorkflowServiceInterface
         User $actor,
         string $ipAddress
     ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.create');
+
         return DB::transaction(function () use ($data, $actor, $ipAddress) {
             $requestType = RequestType::query()
                 ->lockForUpdate()
@@ -74,6 +78,8 @@ class WorkflowService implements WorkflowServiceInterface
         User $actor,
         string $ipAddress
     ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.update');
+
         return DB::transaction(function () use (
             $workflow,
             $data,
@@ -105,12 +111,27 @@ class WorkflowService implements WorkflowServiceInterface
                 ]);
             }
 
+            $workflowName = trim($data['workflow_name']);
+            $description = $this->normalizeDescription($data['description'] ?? null);
+            $hasPublishedVersion = $workflow->versions()
+                ->whereHas('status', fn ($query) => $query->where('value_code', 'PUBLISHED'))
+                ->exists();
+            if (
+                $hasPublishedVersion
+                && (
+                    $workflowName !== $workflow->workflow_name
+                    || $description !== $workflow->description
+                )
+            ) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'Workflow name and description are immutable after publication.',
+                ]);
+            }
+
             $workflow = $this->workflowRepository->update($workflow, [
                 'request_type_id' => $requestType->id,
-                'workflow_name' => trim($data['workflow_name']),
-                'description' => $this->normalizeDescription(
-                    $data['description'] ?? null
-                ),
+                'workflow_name' => $workflowName,
+                'description' => $description,
             ]);
 
             $this->writeAuditLog(
@@ -125,11 +146,62 @@ class WorkflowService implements WorkflowServiceInterface
         });
     }
 
+    public function deleteUnusedDraftWorkflow(
+        Workflow $workflow,
+        User $actor,
+        string $ipAddress
+    ): void {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.update');
+
+        DB::transaction(function () use ($workflow, $actor, $ipAddress): void {
+            $workflow = Workflow::query()
+                ->lockForUpdate()
+                ->findOrFail($workflow->id);
+
+            if (!$this->hasStatus($workflow, 'DRAFT')) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'Only unused draft workflows can be deleted.',
+                ]);
+            }
+
+            if ($workflow->versions()->exists()) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'Workflows with versions cannot be deleted because their history must be preserved.',
+                ]);
+            }
+
+            if (
+                Schema::hasTable('workflow_publications')
+                && DB::table('workflow_publications')
+                    ->where('workflow_id', $workflow->id)
+                    ->exists()
+            ) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'Workflows with publication history cannot be deleted.',
+                ]);
+            }
+
+            $this->writeAuditLog(
+                $actor,
+                'WORKFLOW_DELETED',
+                'Unused draft workflow deleted: ' . $workflow->workflow_name,
+                $workflow,
+                $ipAddress
+            );
+
+            if (! $workflow->delete()) {
+                throw new RuntimeException('The workflow could not be deleted.');
+            }
+        });
+    }
+
     public function activateWorkflow(
         Workflow $workflow,
         User $actor,
         string $ipAddress
     ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.activate');
+
         return DB::transaction(function () use (
             $workflow,
             $actor,
@@ -181,6 +253,8 @@ class WorkflowService implements WorkflowServiceInterface
         User $actor,
         string $ipAddress
     ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.deactivate');
+
         return DB::transaction(function () use (
             $workflow,
             $actor,
@@ -217,6 +291,8 @@ class WorkflowService implements WorkflowServiceInterface
         User $actor,
         string $ipAddress
     ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.activate');
+
         return DB::transaction(function () use (
             $workflow,
             $actor,
@@ -255,6 +331,46 @@ class WorkflowService implements WorkflowServiceInterface
                 $actor,
                 'WORKFLOW_REACTIVATED',
                 'Workflow reactivated: ' . $workflow->workflow_name,
+                $workflow,
+                $ipAddress
+            );
+
+            return $workflow->refresh();
+        });
+    }
+
+    public function archiveWorkflow(
+        Workflow $workflow,
+        User $actor,
+        string $ipAddress
+    ): Workflow {
+        app(WorkflowConfigurationAuthority::class)->authorize($actor, 'workflows.update');
+
+        return DB::transaction(function () use ($workflow, $actor, $ipAddress) {
+            $workflow = Workflow::query()
+                ->lockForUpdate()
+                ->findOrFail($workflow->id);
+
+            if ($this->hasStatus($workflow, 'ACTIVE')) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'Deactivate an active workflow before archiving it.',
+                ]);
+            }
+
+            if ($this->hasStatus($workflow, 'ARCHIVED')) {
+                throw ValidationException::withMessages([
+                    'workflow' => 'This workflow is already archived.',
+                ]);
+            }
+
+            $workflow->forceFill([
+                'status_id' => $this->getWorkflowStatusId('ARCHIVED'),
+            ])->save();
+
+            $this->writeAuditLog(
+                $actor,
+                'WORKFLOW_ARCHIVED',
+                'Workflow archived: ' . $workflow->workflow_name,
                 $workflow,
                 $ipAddress
             );

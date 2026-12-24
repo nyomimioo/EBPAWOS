@@ -29,7 +29,7 @@
                 Add Field
             </a>
             <form method="POST" action="{{ route('request-types.form-schemas.publish', [$requestType, $schemaVersion]) }}"
-                onsubmit="return confirm('Publish this schema version? Published versions cannot be edited.');">
+                data-confirm-message="{{ __('Publish this schema version? Published versions cannot be edited.') }}">
                 @csrf
                 <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800">
                     Publish
@@ -39,9 +39,6 @@
         </div>
     </div>
 
-    @if(session('success'))
-    <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{{ session('success') }}</div>
-    @endif
     @if($errors->any())
     <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
         {{ $errors->first() }}
@@ -108,20 +105,20 @@
                         </td>
                         <td class="whitespace-nowrap px-5 py-4 text-right">
                             @if($schemaVersion->isDraft())
-                            <div class="flex justify-end gap-2">
+                            <x-table.actions :label="'Actions for '.$field->label">
                                 <a href="{{ route('request-types.form-schemas.fields.edit', [$requestType, $schemaVersion, $field]) }}"
                                     class="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] hover:bg-blue-50">
                                     Edit
                                 </a>
                                 <form method="POST" action="{{ route('request-types.form-schemas.fields.destroy', [$requestType, $schemaVersion, $field]) }}"
-                                    onsubmit="return confirm('Remove this field from the Draft schema?');">
+                                    data-confirm-message="{{ __('Remove this field from the Draft schema?') }}">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50">
                                         Remove
                                     </button>
                                 </form>
-                            </div>
+                            </x-table.actions>
                             @else
                             <span class="text-xs text-slate-400">Immutable</span>
                             @endif

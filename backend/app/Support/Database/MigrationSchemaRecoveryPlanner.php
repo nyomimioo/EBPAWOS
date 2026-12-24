@@ -60,7 +60,12 @@ final class MigrationSchemaRecoveryPlanner
 
         $expectedType = strtolower((string) ($expected[$driver] ?? ''));
         if (
-            strtolower((string) ($actual['type'] ?? '')) !== $expectedType
+            ! self::columnTypesMatch(
+                (string) ($actual['type'] ?? ''),
+                $expectedType,
+                $driver,
+                strtolower((string) ($expected['mysql'] ?? '')) === 'tinyint(1)'
+            )
             || (bool) ($actual['nullable'] ?? false) !== (bool) $expected['nullable']
             || $this->normalizeDefault($actual['default'] ?? null)
                 !== $this->normalizeDefault($expected['default'] ?? null)
@@ -110,6 +115,26 @@ final class MigrationSchemaRecoveryPlanner
             $onDelete,
             $foreignSchema
         );
+    }
+
+    public static function columnTypesMatch(
+        string $actualType,
+        string $expectedType,
+        string $driver,
+        bool $booleanColumn = false
+    ): bool {
+        $actualType = strtolower(trim($actualType));
+        $expectedType = strtolower(trim($expectedType));
+        if (
+            $driver === 'sqlite'
+            && $booleanColumn
+            && in_array($actualType, ['integer', 'tinyint(1)'], true)
+            && in_array($expectedType, ['integer', 'tinyint(1)'], true)
+        ) {
+            return true;
+        }
+
+        return $actualType === $expectedType;
     }
 
     private function normalizeDefault(mixed $value): ?string

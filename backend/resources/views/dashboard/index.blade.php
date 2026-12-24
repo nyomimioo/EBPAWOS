@@ -11,9 +11,9 @@
     @endphp
 
     <div class="space-y-5">
-        <section class="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
+        <section class="flex flex-col justify-between gap-4 rounded-xl border border-blue-100 bg-gradient-to-r from-blue-50 via-white to-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
             <div>
-                <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#285CA3]">
+                <p class="inline-flex rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-800">
                     {{ $selectedRole->role_name }}
                 </p>
                 <h2 class="mt-1 text-xl font-bold text-[#142D4E]">
@@ -24,8 +24,8 @@
                 </p>
             </div>
 
-            <div class="flex shrink-0 items-center gap-3">
-                <div class="rounded-lg bg-[#F5F7FA] px-3 py-2">
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                <div class="rounded-lg border border-blue-100 bg-white/80 px-3 py-2">
                     <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Today</p>
                     <p class="mt-0.5 text-xs font-semibold text-[#142D4E]">{{ now()->format('d M Y') }}</p>
                 </div>
@@ -35,78 +35,98 @@
                         Start a request
                     </a>
                 @endif
+                @if($canRegisterEmployees)
+                    <a href="{{ route('employee-registrations.create') }}"
+                       class="inline-flex items-center rounded-lg bg-[#285CA3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#142D4E]">
+                        Register Employee
+                    </a>
+                @endif
+                @if($canReviewEmployeeRegistrations)
+                    <a href="{{ route('employee-registrations.review') }}"
+                       class="inline-flex items-center rounded-lg bg-[#285CA3] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#142D4E]">
+                        Review Registrations
+                    </a>
+                @endif
+                @if($selectedRole->role_name === 'Department Manager' && auth()->user()->hasPermission('officer-acting-assignments.manage'))
+                    <a href="{{ route('department-hr-work-allocations.primary') }}"
+                       class="inline-flex items-center rounded-lg border border-[#285CA3] px-4 py-2.5 text-sm font-semibold text-[#285CA3] transition hover:bg-blue-50">
+                        Primary Officer Assignments
+                    </a>
+                @endif
             </div>
         </section>
 
-        @php
-            $dashboardActiveFilters = array_filter([
-                !empty($filters['date_from']) ? 'From: '.$filters['date_from'] : null,
-                !empty($filters['date_to']) ? 'To: '.$filters['date_to'] : null,
-                !empty($filters['department_id'])
-                    ? 'Department: '.($filterOptions['departments']->firstWhere('id', (int) $filters['department_id'])?->department_name ?? '')
-                    : null,
-                !empty($filters['request_type_id'])
-                    ? 'Request type: '.($filterOptions['requestTypes']->firstWhere('id', (int) $filters['request_type_id'])?->type_name ?? '')
-                    : null,
-                !empty($filters['status_id'])
-                    ? 'Status: '.($filterOptions['statuses']->firstWhere('id', (int) $filters['status_id'])?->label ?? '')
-                    : null,
-            ]);
-        @endphp
+        @if(!in_array($selectedRole->role_name, ['Department Manager', 'HR Officer'], true))
+            @php
+                $dashboardActiveFilters = array_filter([
+                    !empty($filters['date_from']) ? 'From: '.$filters['date_from'] : null,
+                    !empty($filters['date_to']) ? 'To: '.$filters['date_to'] : null,
+                    !empty($filters['department_id'])
+                        ? 'Department: '.($filterOptions['departments']->firstWhere('id', (int) $filters['department_id'])?->department_name ?? '')
+                        : null,
+                    !empty($filters['request_type_id'])
+                        ? 'Request type: '.($filterOptions['requestTypes']->firstWhere('id', (int) $filters['request_type_id'])?->type_name ?? '')
+                        : null,
+                    !empty($filters['status_id'])
+                        ? 'Status: '.($filterOptions['statuses']->firstWhere('id', (int) $filters['status_id'])?->label ?? '')
+                        : null,
+                ]);
+            @endphp
 
-        <x-filters.form action="{{ route('dashboard') }}" class="space-y-3">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h3 class="text-sm font-bold text-[#142D4E]">Dashboard filters</h3>
-                    <p class="mt-0.5 text-xs text-slate-500">Filters narrow the data already authorized for your selected role.</p>
+            <x-filters.form action="{{ route('dashboard') }}" class="space-y-3">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-[#142D4E]">Dashboard filters</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">Filters narrow the data already authorized for your selected role.</p>
+                    </div>
+                    <x-filters.reset
+                        href="{{ route('dashboard') }}"
+                        :active="count($dashboardActiveFilters) > 0">Clear filters</x-filters.reset>
                 </div>
-                <x-filters.reset
-                    href="{{ route('dashboard') }}"
-                    :active="count($dashboardActiveFilters) > 0">Clear filters</x-filters.reset>
-            </div>
 
-            <div class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
-                <x-filters.date-range
-                    :from="$filters['date_from'] ?? ''"
-                    :to="$filters['date_to'] ?? ''" />
+                <div class="flex flex-col gap-3 lg:flex-row lg:flex-wrap">
+                    <x-filters.date-range
+                        :from="$filters['date_from'] ?? ''"
+                        :to="$filters['date_to'] ?? ''" />
 
-                @if ($filterOptions['showDepartment'])
-                    <x-filters.select
-                        name="department_id"
-                        label="Authorized Department"
-                        all-label="All Authorized Departments"
-                        option-label="department_name"
-                        :options="$filterOptions['departments']"
-                        :value="$filters['department_id'] ?? ''" />
-                @endif
+                    @if ($filterOptions['showDepartment'])
+                        <x-filters.select
+                            name="department_id"
+                            label="Authorized Department"
+                            all-label="All Authorized Departments"
+                            option-label="department_name"
+                            :options="$filterOptions['departments']"
+                            :value="$filters['department_id'] ?? ''" />
+                    @endif
 
-                @if ($filterOptions['requestTypes']->isNotEmpty())
-                    <x-filters.select
-                        name="request_type_id"
-                        label="Request Type"
-                        all-label="All Authorized Types"
-                        option-label="type_name"
-                        :options="$filterOptions['requestTypes']"
-                        :value="$filters['request_type_id'] ?? ''" />
-                @endif
+                    @if ($filterOptions['requestTypes']->isNotEmpty())
+                        <x-filters.select
+                            name="request_type_id"
+                            label="Request Type"
+                            all-label="All Authorized Types"
+                            option-label="type_name"
+                            :options="$filterOptions['requestTypes']"
+                            :value="$filters['request_type_id'] ?? ''" />
+                    @endif
 
-                @if ($filterOptions['statuses']->isNotEmpty())
-                    <x-filters.select
-                        name="status_id"
-                        label="Request Status"
-                        all-label="All Authorized Statuses"
-                        :options="$filterOptions['statuses']"
-                        :value="$filters['status_id'] ?? ''" />
-                @endif
-                <x-filters.apply>Apply Filters</x-filters.apply>
-            </div>
-            <x-filters.active :filters="$dashboardActiveFilters" />
-        </x-filters.form>
+                    @if ($filterOptions['statuses']->isNotEmpty())
+                        <x-filters.select
+                            name="status_id"
+                            label="Request Status"
+                            all-label="All Authorized Statuses"
+                            :options="$filterOptions['statuses']"
+                            :value="$filters['status_id'] ?? ''" />
+                    @endif
+                    <x-filters.apply>Apply Filters</x-filters.apply>
+                </div>
+                <x-filters.active :filters="$dashboardActiveFilters" />
+            </x-filters.form>
+        @endif
 
         <section aria-label="Dashboard summary">
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 @foreach ($cards as $card)
-                    <article class="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+                    <article class="rounded-xl border border-slate-200 border-t-4 border-t-[#285CA3] bg-white px-4 py-3 shadow-sm">
                         <p class="text-xs font-medium text-slate-500">{{ $card['label'] }}</p>
                         <p class="mt-1 text-2xl font-bold tabular-nums text-[#142D4E]">{{ number_format($card['value']) }}</p>
                         <p class="mt-1 text-[11px] text-slate-400">{{ $card['description'] }}</p>
@@ -398,7 +418,8 @@
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-semibold text-slate-800">{{ \Illuminate\Support\Str::headline($activity->event_type) }}</p>
-                        <p class="mt-0.5 break-words text-xs text-slate-500">{{ $activity->description ?: 'No additional description.' }}</p>
+                        <p class="description-clamp mt-0.5 text-xs text-slate-500"
+                           title="{{ $activity->description ?: 'No additional description.' }}">{{ $activity->description ?: 'No additional description.' }}</p>
                         <p class="mt-1 text-[10px] text-slate-400">
                             {{ $activity->performed_by_name ?: 'System' }}
                             <span class="mx-1">·</span>

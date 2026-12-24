@@ -74,7 +74,9 @@
                         </td>
 
                         <td class="max-w-xs px-5 py-4 text-sm text-slate-500">
-                            {{ $requestType->description ?: '—' }}
+                            <div class="description-clamp" title="{{ $requestType->description ?: '—' }}">
+                                {{ $requestType->description ?: '—' }}
+                            </div>
                         </td>
 
                         <td class="px-5 py-4 text-center text-sm tabular-nums text-slate-600">
@@ -98,7 +100,7 @@
                         </td>
 
                         <td class="whitespace-nowrap px-5 py-4 text-right">
-                            <div class="flex items-center justify-end gap-2">
+                            <x-table.actions :label="'Actions for '.$requestType->type_name">
                                 @can('request-types.update')
                                 <a href="{{ route('request-types.form-schemas.index', $requestType) }}"
                                     class="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#285CA3] transition hover:bg-blue-50">
@@ -117,7 +119,7 @@
                                 @can('request-types.deactivate')
                                 <form method="POST"
                                     action="{{ route('request-types.deactivate', $requestType) }}"
-                                    onsubmit="return confirm('Deactivate this request type? Existing requests and workflow records will remain linked. This type will no longer be available for new requests.');">
+                                    data-confirm-message="{{ __('Deactivate this request type? Existing requests and workflow records will remain linked. This type will no longer be available for new requests.') }}">
                                     @csrf
                                     <button type="submit"
                                         class="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50">
@@ -129,7 +131,7 @@
                                 @can('request-types.reactivate')
                                 <form method="POST"
                                     action="{{ route('request-types.reactivate', $requestType) }}"
-                                    onsubmit="return confirm('Reactivate this request type?');">
+                                    data-confirm-message="{{ __('Reactivate this request type?') }}">
                                     @csrf
                                     <button type="submit"
                                         class="rounded-md border border-emerald-200 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50">
@@ -138,7 +140,7 @@
                                 </form>
                                 @endcan
                                 @endif
-                            </div>
+                            </x-table.actions>
                         </td>
                     </tr>
                     @empty

@@ -7,6 +7,7 @@ use App\Filters\DashboardFilter;
 use App\Filters\FilterInput;
 use App\Models\Role;
 use App\Services\DashboardService;
+use App\Services\EmployeeRegistrationAuthority;
 use App\Services\SelectedRoleContext;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
@@ -15,7 +16,8 @@ class DashboardController extends Controller
 {
     public function __construct(
         private DashboardService $dashboardService,
-        private readonly SelectedRoleContext $selectedRoleContext
+        private readonly SelectedRoleContext $selectedRoleContext,
+        private readonly EmployeeRegistrationAuthority $registrationAuthority
     ) {}
 
     public function index(Request $request): View
@@ -36,8 +38,24 @@ class DashboardController extends Controller
                 $role,
                 $filters
             ),
-            'canSubmitRequest' => $role->role_name === 'Employee/Requester'
+            'canSubmitRequest' => in_array($role->role_name, [
+                'Employee/Requester',
+                'Department Manager',
+                'HR Officer',
+                'Finance Officer',
+                'IT Officer',
+            ], true)
                 && $request->user()->hasPermission('requests.submit'),
+            'canRegisterEmployees' => $this->registrationAuthority->canRegister(
+                $request->user(),
+                $role
+            ),
+            'canReviewEmployeeRegistrations' => $this->registrationAuthority->canReview(
+                $request->user(),
+                $role
+            ),
+            'canManageEmployeeRegistrationSettings' => $role->role_name === 'System Administrator'
+                && $request->user()->hasPermission('employee-registration-settings.manage'),
         ]);
     }
 }

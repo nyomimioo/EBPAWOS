@@ -39,17 +39,17 @@ class OfficerActingAssignmentTest extends TestCase
         $this->seedRecords();
     }
 
-    public function test_department_manager_can_create_and_resolve_acting_officer(): void
+    public function test_department_manager_can_create_and_resolve_finance_acting_officer(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
 
         $assignment = app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -58,7 +58,7 @@ class OfficerActingAssignmentTest extends TestCase
 
         $this->assertSame($original->id, $assignment->original_officer_id);
         $this->assertSame($acting->id, app(OfficerActingAuthorityResolver::class)
-            ->resolve(Department::findOrFail(1), Role::findOrFail(4), $this->user(10, 1, [3]))
+            ->resolve(Department::findOrFail(1), Role::findOrFail(5), $this->user(10, 1, [3]))
             ->id);
         $this->assertCreationHistory($assignment, $manager);
         $this->assertAssignmentNotifications($assignment, [
@@ -70,9 +70,9 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_future_assignment_does_not_grant_authority(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
 
         $initialNow = Carbon::now();
@@ -83,7 +83,7 @@ class OfficerActingAssignmentTest extends TestCase
             Carbon::setTestNow($initialNow);
             $assignment = app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
                 'department_id' => 1,
-                'officer_role_id' => 4,
+                'officer_role_id' => 5,
                 'acting_officer_id' => $acting->id,
                 'effective_start_at' => $start->format('Y-m-d\TH:i'),
                 'effective_end_at' => $end->format('Y-m-d\TH:i'),
@@ -106,25 +106,25 @@ class OfficerActingAssignmentTest extends TestCase
             Carbon::setTestNow($start->copy()->subSecond());
             $this->assertSame('Scheduled', $assignment->derivedStatus());
             $this->assertSame($original->id, app(OfficerActingAuthorityResolver::class)
-                ->resolve(Department::findOrFail(1), Role::findOrFail(4), $requester)
+                ->resolve(Department::findOrFail(1), Role::findOrFail(5), $requester)
                 ->id);
 
             Carbon::setTestNow($start);
             $this->assertSame('Active', $assignment->derivedStatus());
             $this->assertSame($acting->id, app(OfficerActingAuthorityResolver::class)
-                ->resolve(Department::findOrFail(1), Role::findOrFail(4), $requester)
+                ->resolve(Department::findOrFail(1), Role::findOrFail(5), $requester)
                 ->id);
             $this->assertSame(2, DB::table('notifications')->count());
 
             Carbon::setTestNow($end->copy()->subSecond());
             $this->assertSame($acting->id, app(OfficerActingAuthorityResolver::class)
-                ->resolve(Department::findOrFail(1), Role::findOrFail(4), $requester)
+                ->resolve(Department::findOrFail(1), Role::findOrFail(5), $requester)
                 ->id);
 
             Carbon::setTestNow($end);
             $this->assertSame('Expired', $assignment->derivedStatus());
             $this->assertSame($original->id, app(OfficerActingAuthorityResolver::class)
-                ->resolve(Department::findOrFail(1), Role::findOrFail(4), $requester)
+                ->resolve(Department::findOrFail(1), Role::findOrFail(5), $requester)
                 ->id);
             $this->assertSame(2, DB::table('notifications')->count());
         } finally {
@@ -135,11 +135,11 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_authorized_department_ids_follow_primary_and_acting_authority(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $primary = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $primary->id);
+        $primary = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $primary->id);
         $this->selectRole($manager, 2);
-        $role = Role::query()->findOrFail(4);
+        $role = Role::query()->findOrFail(5);
         $resolver = app(OfficerActingAuthorityResolver::class);
 
         $this->assertSame(
@@ -153,7 +153,7 @@ class OfficerActingAssignmentTest extends TestCase
 
         app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -173,14 +173,14 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_revocation_restores_original_officer(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
 
         $assignment = app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -228,21 +228,21 @@ class OfficerActingAssignmentTest extends TestCase
         ]);
 
         $resolved = app(OfficerActingAuthorityResolver::class)
-            ->resolve(Department::findOrFail(1), Role::findOrFail(4), $this->user(10, 1, [3]));
+            ->resolve(Department::findOrFail(1), Role::findOrFail(5), $this->user(10, 1, [3]));
         $this->assertSame($original->id, $resolved->id);
     }
 
     public function test_assignment_history_displays_effective_period_and_activation_timestamp(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
 
         $assignment = app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -252,7 +252,7 @@ class OfficerActingAssignmentTest extends TestCase
         $response = $this->get(route('officer-acting-assignments.history', $assignment));
 
         $response->assertOk()
-            ->assertSeeText('HR Officer')
+            ->assertSeeText('Finance Officer')
             ->assertSeeText('Finance Department')
             ->assertSeeText('Original: '.$original->name)
             ->assertSeeText('Acting: '.$acting->name)
@@ -267,16 +267,16 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_creation_rolls_back_assignment_history_audit_and_first_notification_on_notification_failure(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
         $this->failOnSecondNotificationPersistence();
 
         try {
             app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
                 'department_id' => 1,
-                'officer_role_id' => 4,
+                'officer_role_id' => 5,
                 'acting_officer_id' => $acting->id,
                 'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
                 'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -296,13 +296,13 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_revocation_rolls_back_assignment_history_audit_and_first_notification_on_notification_failure(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
         $this->selectRole($manager, 2);
         $assignment = app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -344,20 +344,20 @@ class OfficerActingAssignmentTest extends TestCase
             ->count());
         $this->assertSame(2, DB::table('notifications')->count());
         $resolved = app(OfficerActingAuthorityResolver::class)
-            ->resolve(Department::findOrFail(1), Role::findOrFail(4), $this->user(10, 1, [3]));
+            ->resolve(Department::findOrFail(1), Role::findOrFail(5), $this->user(10, 1, [3]));
         $this->assertSame($acting->id, $resolved->id);
     }
 
     public function test_expired_acting_assignment_restores_explicit_primary(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id, [$acting->id]);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id, [$acting->id]);
         $this->selectRole($manager, 2);
         app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subDays(2)->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->subDay()->format('Y-m-d\TH:i'),
@@ -365,22 +365,22 @@ class OfficerActingAssignmentTest extends TestCase
         ], $manager, '127.0.0.1');
 
         $resolved = app(OfficerActingAuthorityResolver::class)
-            ->resolve(Department::findOrFail(1), Role::findOrFail(4), $this->user(10, 1, [3]));
+            ->resolve(Department::findOrFail(1), Role::findOrFail(5), $this->user(10, 1, [3]));
         $this->assertSame($original->id, $resolved->id);
     }
 
     public function test_wrong_department_candidate_is_rejected(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
-        $acting = $this->user(3, 2, [4]);
+        $original = $this->user(2, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
+        $acting = $this->user(3, 2, [5]);
         $this->selectRole($manager, 2);
 
         try {
             app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
                 'department_id' => 1,
-                'officer_role_id' => 4,
+                'officer_role_id' => 5,
                 'acting_officer_id' => $acting->id,
                 'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
                 'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -395,15 +395,15 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_overlapping_assignment_is_rejected(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $original = $this->user(2, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id);
-        $first = $this->user(3, 1, [4]);
-        $second = $this->user(5, 1, [4]);
+        $original = $this->user(2, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id);
+        $first = $this->user(3, 1, [5]);
+        $second = $this->user(5, 1, [5]);
         $this->selectRole($manager, 2);
         $service = app(OfficerActingAssignmentServiceInterface::class);
         $service->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $first->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -414,7 +414,7 @@ class OfficerActingAssignmentTest extends TestCase
         try {
             $service->createAssignment([
                 'department_id' => 1,
-                'officer_role_id' => 4,
+                'officer_role_id' => 5,
                 'acting_officer_id' => $second->id,
                 'effective_start_at' => now()->format('Y-m-d\TH:i'),
                 'effective_end_at' => now()->addHours(12)->format('Y-m-d\TH:i'),
@@ -434,34 +434,72 @@ class OfficerActingAssignmentTest extends TestCase
         ], $countsBeforeRejectedAssignment);
     }
 
-    public function test_workflow_resolver_supports_hr_finance_and_it_roles(): void
+    public function test_legacy_hr_acting_records_remain_visible_read_only(): void
     {
-        $manager = $this->user(1, 1, [2]);
         $original = $this->user(2, 1, [4]);
         $this->mapPrimary(1, 4, $original->id);
         $acting = $this->user(3, 1, [4]);
+        $manager = $this->user(1, 1, [2]);
         $this->selectRole($manager, 2);
-        app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
+        DB::table('officer_acting_assignments')->insert([
             'department_id' => 1,
             'officer_role_id' => 4,
+            'original_officer_id' => $original->id,
             'acting_officer_id' => $acting->id,
+            'assigned_by' => 1,
+            'status_id' => 3,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
             'reason' => 'Leave.',
-        ], $manager, '127.0.0.1');
-
-        $step = WorkflowStep::query()->create([
-            'workflow_version_id' => 1,
-            'step_order' => 1,
-            'step_name' => 'HR Review',
-            'assignee_type' => 'ROLE',
-            'assigned_role_id' => 4,
+            'activated_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
-        $resolved = app(WorkflowStepAssigneeResolver::class)->resolve(
-            $step,
-            $this->user(10, 1, [3])
-        );
-        $this->assertSame($acting->id, $resolved->id);
+
+        $this->get(route('officer-acting-assignments.index'))
+            ->assertOk()
+            ->assertSeeText('HR Officer')
+            ->assertSeeText($original->name)
+            ->assertSeeText($acting->name)
+            ->assertSeeText('Historical HR assignment · read only');
+    }
+
+    public function test_legacy_hr_responsibility_and_acting_mutations_are_rejected(): void
+    {
+        $manager = $this->user(1, 1, [2]);
+        $original = $this->user(2, 1, [4]);
+        $acting = $this->user(3, 1, [4]);
+        $this->mapPrimary(1, 4, $original->id);
+        $this->selectRole($manager, 2);
+        $service = app(OfficerActingAssignmentServiceInterface::class);
+
+        try {
+            $service->saveResponsibility([
+                'department_id' => 1,
+                'officer_role_id' => 4,
+                'primary_officer_id' => $original->id,
+                'backup_officer_ids' => [],
+            ], $manager, '127.0.0.1');
+            $this->fail('Legacy HR responsibility mutations must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('officer_role_id', $exception->errors());
+        }
+
+        try {
+            $service->createAssignment([
+                'department_id' => 1,
+                'officer_role_id' => 4,
+                'acting_officer_id' => $acting->id,
+                'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
+                'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
+                'reason' => 'Legacy path should be blocked.',
+            ], $manager, '127.0.0.1');
+            $this->fail('Legacy HR Acting mutations must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('officer_role_id', $exception->errors());
+        }
+
+        $this->assertSame(0, DB::table('officer_acting_assignments')->count());
     }
 
     public function test_each_officer_role_uses_explicit_primary_when_multiple_users_have_role(): void
@@ -502,13 +540,13 @@ class OfficerActingAssignmentTest extends TestCase
     public function test_department_manager_can_persist_primary_and_backup_designations(): void
     {
         $manager = $this->user(1, 1, [2]);
-        $primary = $this->user(2, 1, [4]);
-        $backup = $this->user(3, 1, [4]);
+        $primary = $this->user(2, 1, [5]);
+        $backup = $this->user(3, 1, [5]);
         $this->selectRole($manager, 2);
 
         $responsibility = app(OfficerActingAssignmentServiceInterface::class)->saveResponsibility([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'primary_officer_id' => $primary->id,
             'backup_officer_ids' => [$backup->id],
         ], $manager, '127.0.0.1');
@@ -523,6 +561,18 @@ class OfficerActingAssignmentTest extends TestCase
                 ->all()
         );
         $this->assertSame(1, DB::table('audit_logs')->count());
+
+        try {
+            app(OfficerActingAssignmentServiceInterface::class)->saveResponsibility([
+                'department_id' => 1,
+                'officer_role_id' => 4,
+                'primary_officer_id' => $this->user(4, 1, [4])->id,
+                'backup_officer_ids' => [],
+            ], $manager, '127.0.0.1');
+            $this->fail('Legacy HR responsibility writes must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('officer_role_id', $exception->errors());
+        }
     }
 
     public function test_scoped_permission_seeder_grants_new_permissions_to_managers_only(): void
@@ -601,14 +651,14 @@ class OfficerActingAssignmentTest extends TestCase
 
     public function test_direct_user_workflow_resolution_uses_officer_responsibility(): void
     {
-        $original = $this->user(2, 1, [4]);
-        $acting = $this->user(3, 1, [4]);
-        $this->mapPrimary(1, 4, $original->id, [$acting->id]);
+        $original = $this->user(2, 1, [5]);
+        $acting = $this->user(3, 1, [5]);
+        $this->mapPrimary(1, 5, $original->id, [$acting->id]);
         $manager = $this->user(1, 1, [2]);
         $this->selectRole($manager, 2);
         app(OfficerActingAssignmentServiceInterface::class)->createAssignment([
             'department_id' => 1,
-            'officer_role_id' => 4,
+            'officer_role_id' => 5,
             'acting_officer_id' => $acting->id,
             'effective_start_at' => now()->subHour()->format('Y-m-d\TH:i'),
             'effective_end_at' => now()->addDay()->format('Y-m-d\TH:i'),
@@ -620,7 +670,7 @@ class OfficerActingAssignmentTest extends TestCase
             'step_name' => 'Assigned HR reviewer',
             'assignee_type' => 'USER',
             'assigned_user_id' => $original->id,
-            'eligibility_role_id' => 4,
+            'eligibility_role_id' => 5,
             'eligibility_department_id' => 1,
         ]);
 

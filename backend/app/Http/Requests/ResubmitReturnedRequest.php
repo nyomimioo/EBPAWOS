@@ -3,8 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Models\Request as EmployeeRequest;
-use App\Services\RequestResubmissionSchemaResolver;
 use App\Services\RequestFormSchemaSubmissionValidator;
+use App\Services\RequestResubmissionSchemaResolver;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Validation\Rule;
 
@@ -37,7 +37,13 @@ class ResubmitReturnedRequest extends StoreRequestSubmissionRequest
         if (in_array($resolution['mode'], ['pinned', 'legacy'], true)) {
             return array_merge(
                 $rules,
-                app(RequestResubmissionSchemaResolver::class)->rulesFor($resolution)
+                app(RequestResubmissionSchemaResolver::class)->rulesFor(
+                    $resolution,
+                    $this->user(),
+                    is_array($this->input('request_data'))
+                        ? $this->input('request_data')
+                        : []
+                )
             );
         }
 
@@ -73,8 +79,9 @@ class ResubmitReturnedRequest extends StoreRequestSubmissionRequest
                     return;
                 }
 
-                app(RequestResubmissionSchemaResolver::class)
-                    ->addUnexpectedFieldErrors($validator, $resolution, $requestData);
+                $schemaResolver = app(RequestResubmissionSchemaResolver::class);
+                $schemaResolver->addUnexpectedFieldErrors($validator, $resolution, $requestData);
+                $schemaResolver->addDynamicOptionErrors($validator, $resolution, $requestData);
 
                 $requestType = $request->requestType;
                 if ($requestType) {
